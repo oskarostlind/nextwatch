@@ -649,7 +649,9 @@ export async function hasSavedPreset(
 
 /**
  * Pending, ej utgångna inbjudningar till gruppen, med mottagarens publika
- * fält + reachable. En fråga. expires_at jämförs mot en JS-Date (inte now()):
+ * fält + reachable. En fråga. Jämförelsen görs uttryckligen i UTC — annars
+ * beror den på databasens tidszon (i en databas på Europe/Stockholm såg en
+ * 5-minutersinbjudan utgången ut direkt). expires_at jämförs mot en JS-Date (inte now()):
  * kolumnen är timestamp utan tidszon som Prisma skriver i UTC.
  */
 export async function loadPendingInvitees(
@@ -664,7 +666,7 @@ export async function loadPendingInvitees(
     LEFT JOIN profiles p ON p.user_id = u.id
     WHERE gi.group_code = ${code}
       AND gi.status = 'pending'
-      AND (gi.expires_at IS NULL OR gi.expires_at >= ${now})
+      AND (gi.expires_at IS NULL OR gi.expires_at >= (${now}::timestamptz AT TIME ZONE 'UTC'))
     ORDER BY gi.created_at ASC
     LIMIT 50
   `;

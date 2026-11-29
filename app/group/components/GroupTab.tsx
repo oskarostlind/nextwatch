@@ -586,8 +586,11 @@ export default function GroupTab({ initialCode, initialMembers, initialMeUserId 
       seed?.name ??
       null;
     const pending = (pendingView?.pending ?? []).filter((p) => !memberIds.has(p.id));
-    // Bara på serverns besked om "saved" (fröet vet inte alltid).
-    const canSave = members.length >= 2 && livePending !== null && !livePending.saved;
+    // Minst två i gänget räknat med väntande inbjudna — man ska kunna spara
+    // direkt efter att ha bjudit in någon, inte först när hen gått med
+    // (servern godtar väntande inbjudna som memberIds). Bara på serverns
+    // besked om "saved" (fröet vet inte alltid).
+    const canSave = members.length + pending.length >= 2 && livePending !== null && !livePending.saved;
     const memberLabel = (m: PublicMember) => m.displayName ?? m.username ?? t("unknown");
 
     return (

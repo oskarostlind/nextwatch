@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Check, Play, SlidersHorizontal, Sparkles, X } from "lucide-react";
@@ -9,7 +9,8 @@ import PosterImage from "@/app/components/ui/PosterImage";
 import { fieldClass } from "@/app/components/ui/kit";
 import GroupSettingsModal from "./GroupSettingsModal";
 import ReportUserModal from "@/app/components/client/ReportUserModal";
-import { hydrateSocialInitial, refreshSocial } from "@/lib/socialStore";
+import { hydrateSocialInitial, refreshSocial, refreshSocialFresh } from "@/lib/socialStore";
+import { getGroupSeed, setGroupSeed, subscribeGroupSeed } from "@/lib/activeGroupSeed";
 import { useSocial } from "@/app/components/client/SocialProvider";
 import CoachMarkTour from "@/app/components/client/tours/CoachMarkTour";
 import { GROUP_ACTIVE_STEPS, GROUPS_START_STEPS } from "@/lib/tours/coachSteps";
@@ -21,7 +22,7 @@ import { openPremiumUpsell } from "@/lib/adUpsellEvent";
 import { isNativeStoreApp } from "@/lib/premiumPurchase";
 import { notify } from "@/app/components/lib/notify";
 import type { GroupSettings } from "@/lib/groupSettings";
-import type { GroupPendingResp, PresetDto } from "@/lib/groupPresetTypes";
+import { PRESET_INVITE_TTL_MS, type GroupPendingResp, type PresetDto, type PresetStartResp } from "@/lib/groupPresetTypes";
 import InviteLinkPanel from "./InviteLinkPanel";
 import QuickStartSection from "./QuickStartSection";
 import QuickStartSheet from "./QuickStartSheet";
@@ -167,6 +168,41 @@ function CommonWatchlistSection({ code, memberCount }: { code: string; memberCou
   );
 }
 
+/** Frö för den aktiva vyn direkt efter "Bjud in N och starta". */
+function seedFromStart(resp: Extract<PresetStartResp, { ok: true }>, preset: PresetDto | null) {
+  const byId = new Map((preset?.members ?? []).map((m) => [m.id, m] as const));
+  const expiresAt = new Date(Date.now() + PRESET_INVITE_TTL_MS).toISOString();
+  const invited = Array.isArray(resp.invited) ? resp.invited : [];
+  const pending: PendingInvitee[] = invited.map((i) => {
+    const m = byId.get(i.id);
+    return {
+      id: i.id,
+      displayName: i.displayName ?? m?.displayName ?? null,
+      username: i.username ?? m?.username ?? null,
+      avatarId: m?.avatarId ?? null,
+      // Gick ingen push iväg ska raden direkt erbjuda "Skicka länk".
+      reachable: Boolean(i.pushed),
+      inviteId: `seed:${i.id}`,
+      expiresAt,
+    };
+  });
+  // De inbjudna får "Gick med" när de dyker upp bland medlemmarna.
+  if (pending.length > 0) {
+    const seen = readSeenPending(resp.code);
+    for (const p of pending) seen.add(p.id);
+    writeSeenPending(resp.code, seen);
+  }
+  setGroupSeed({
+    code: resp.code,
+    name: resp.name || preset?.name || null,
+    settings: preset?.settings ?? null,
+    isCreator: true,
+    pending,
+    // Startad från min egen snabbstart = redan sparad.
+    saved: true,
+  });
+}
+
 export default function GroupTab({ initialCode, initialMembers, initialMeUserId }: Props) {
   const t = useTranslations("group");
   const router = useRouter();
@@ -209,17 +245,43 @@ export default function GroupTab({ initialCode, initialMembers, initialMeUserId 
     setInvitedIds(new Set());
   }, [code]);
 
+  // Förhandsdata för en grupp jag just startat (Starta) eller gått med i
+  // (Gå med på en inbjudan) — se lib/activeGroupSeed.ts. Gäller bara sin kod
+  // och används tills serverns svar för just den koden har kommit.
+  const seedAll = useSyncExternalStore(subscribeGroupSeed, getGroupSeed, () => null);
+  const seed = seedAll && code && seedAll.code === code ? seedAll : null;
+
+  // "Gå med" på inbjudningskortet (syskon i GroupClient) lägger ett frö —
+  // byt till gruppen direkt i stället för att vänta på router.refresh.
+  useEffect(() => {
+    if (seedAll && Date.now() - seedAll.at < 60_000) setCode(seedAll.code);
+  }, [seedAll]);
+
+  const [meUserId, setMeUserId] = useState<string | null>(initialMeUserId || null);
+  // Mitt namn/avatar — behövs bara för att visa "Du"-raden innan medlemslistan
+  // för en nystartad grupp hunnit komma.
+  const [meProfile, setMeProfile] = useState<{ name: string | null; avatarId: string | null } | null>(null);
+
+  // Medlemmarna: social-store:n när den följer rätt grupp; annars serverns
+  // initiala lista om den gäller samma kod; annars (nystartad grupp) bara jag.
+  const socialFresh = social.membersReady && social.groupCode === code;
+  const baseMembers: PublicMember[] = socialFresh
+    ? social.members.map((m) => ({
+        userId: m.id,
+        username: m.username,
+        displayName: m.displayName,
+      }))
+    : initialCode === code
+      ? initialMembers || []
+      : [];
   const members: PublicMember[] =
-    social.membersReady && social.groupCode === code
-      ? social.members.map((m) => ({
-          userId: m.id,
-          username: m.username,
-          displayName: m.displayName,
-        }))
-      : initialMembers || [];
+    baseMembers.length === 0 && seed && meUserId
+      ? [{ userId: meUserId, username: null, displayName: meProfile?.name ?? null }]
+      : baseMembers;
   const avatarById = new Map(
     (social.groupCode === code ? social.members : []).map((m) => [m.id, m.avatarId ?? null] as const),
   );
+  if (meUserId && meProfile?.avatarId && !avatarById.get(meUserId)) avatarById.set(meUserId, meProfile.avatarId);
 
   const friends = social.friends.map((f) => ({
     id: f.id,
@@ -229,44 +291,68 @@ export default function GroupTab({ initialCode, initialMembers, initialMeUserId 
   // Vänner som redan är med i gruppen ska inte gå att bjuda in igen.
   const memberIds = new Set(members.map((m) => m.userId));
 
-  const [meUserId, setMeUserId] = useState<string | null>(initialMeUserId || null);
   // Guideline 1.2: anmäl en gruppmedlem.
   const [reportMemberId, setReportMemberId] = useState<string | null>(null);
 
+  // Senaste koden som vyn visar — svar för en annan kod kastas.
+  const codeRef = useRef<string | null>(code);
+  useEffect(() => {
+    codeRef.current = code;
+  }, [code]);
+
   // Kugghjulet visas bara för gruppens skapare (servern verifierar också vid PATCH).
-  const [isCreator, setIsCreator] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   // Gruppens inställningar (chipsen på kortet) + namnet. Båda valfria i
   // äldre server-svar — då visas "Automatiska inställningar" och "Grupp".
-  const [groupSettings, setGroupSettings] = useState<GroupSettings | null>(null);
-  const [settingsName, setSettingsName] = useState<string | null>(null);
+  // Lagras per kod så att ett svar för en gammal grupp aldrig visas för en ny,
+  // och utan att nollställas emellan (fröet täcker tills svaret kommer).
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsState, setSettingsState] = useState<{
+    code: string;
+    isCreator: boolean;
+    settings: GroupSettings | null;
+    name: string | null;
+  } | null>(null);
 
   useEffect(() => {
-    if (!code) {
-      setIsCreator(false);
-      setGroupSettings(null);
-      setSettingsName(null);
-      return;
-    }
+    if (!code) return;
     let cancelled = false;
-    void fetch(`/api/group/settings?code=${encodeURIComponent(code)}`, { cache: "no-store" })
-      .then(
-        (r) =>
-          r.json() as Promise<{ ok?: boolean; isCreator?: boolean; settings?: GroupSettings; name?: string | null }>,
-      )
-      .then((j) => {
-        if (cancelled) return;
-        setIsCreator(Boolean(j?.ok && j.isCreator));
-        setGroupSettings(j?.ok && j.settings ? j.settings : null);
-        setSettingsName(j?.ok && typeof j.name === "string" && j.name.trim() ? j.name : null);
-      })
-      .catch(() => {
-        if (!cancelled) setIsCreator(false);
-      });
+    let retry: number | undefined;
+    const load = (attempt: number) => {
+      void fetch(`/api/group/settings?code=${encodeURIComponent(code)}`, { cache: "no-store" })
+        .then(
+          (r) =>
+            r.json() as Promise<{ ok?: boolean; isCreator?: boolean; settings?: GroupSettings; name?: string | null }>,
+        )
+        .then((j) => {
+          if (cancelled) return;
+          if (!j?.ok) {
+            // Direkt efter start/accept kan svaret hinna före cookien/raden —
+            // ett nytt försök strax efter i stället för att vänta på nästa öppning.
+            if (attempt === 0) retry = window.setTimeout(() => load(1), 1500);
+            return;
+          }
+          setSettingsState({
+            code,
+            isCreator: Boolean(j.isCreator),
+            settings: j.settings ?? null,
+            name: typeof j.name === "string" && j.name.trim() ? j.name : null,
+          });
+        })
+        .catch(() => {
+          if (!cancelled && attempt === 0) retry = window.setTimeout(() => load(1), 1500);
+        });
+    };
+    load(0);
     return () => {
       cancelled = true;
+      window.clearTimeout(retry);
     };
   }, [code]);
+
+  const liveSettings = settingsState && settingsState.code === code ? settingsState : null;
+  const isCreator = liveSettings ? liveSettings.isCreator : Boolean(seed?.isCreator);
+  const groupSettings: Partial<GroupSettings> | null = liveSettings?.settings ?? seed?.settings ?? null;
+  const settingsName = liveSettings?.name ?? null;
 
   useEffect(() => {
     if (!meUserId) {
@@ -281,33 +367,58 @@ export default function GroupTab({ initialCode, initialMembers, initialMeUserId 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [meUserId]);
 
+  // Mitt namn hämtas bara när ett frö behöver det (en gång).
+  const needMe = Boolean(seed) && !meProfile;
+  useEffect(() => {
+    if (!needMe) return;
+    let alive = true;
+    void fetch("/api/profile", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then(
+        (j: {
+          profile?: { userId?: string; displayName?: string | null; avatarId?: string | null; user?: { username?: string | null } };
+        } | null) => {
+          if (!alive || !j?.profile) return;
+          if (j.profile.userId) setMeUserId((cur) => cur ?? j.profile!.userId ?? null);
+          setMeProfile({
+            name: j.profile.displayName ?? j.profile.user?.username ?? null,
+            avatarId: j.profile.avatarId ?? null,
+          });
+        },
+      )
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [needMe]);
+
   /* ---------- Snabbstart: väntande inbjudningar i aktiv grupp ---------- */
 
-  const [pendingInfo, setPendingInfo] = useState<PendingInfo | null>(null);
+  const [pendingInfo, setPendingInfo] = useState<(PendingInfo & { code: string }) | null>(null);
   const [pendingTick, setPendingTick] = useState(0);
   const [seenPending, setSeenPending] = useState<Set<string>>(new Set());
   const [saveOpen, setSaveOpen] = useState(false);
 
   useEffect(() => {
-    setPendingInfo(null);
     setSeenPending(code ? readSeenPending(code) : new Set());
   }, [code]);
 
-  // Hämtas när gruppen byts, när medlemslistan eller mina utgående
+  // Hämtas DIREKT när gruppen byts, när medlemslistan eller mina utgående
   // inbjudningar ändras (socialpollens takt), och var 10:e s medan något väntar.
+  // Ett svar kastas bara om vyn hunnit byta grupp — inte för att medlemslistan
+  // uppdaterats under tiden (då kom svaret förr aldrig fram förrän nästa tick).
   // Saknas routen (äldre server) blir pendingInfo null: inga väntande rader och
   // ingen "Spara som snabbstart".
   const memberKey = members.map((m) => m.userId).join(",");
   const outgoingCount = social.invitesOutgoing.length;
   useEffect(() => {
     if (!code) return;
-    let alive = true;
     void fetch(`/api/group/pending?code=${encodeURIComponent(code)}`, { cache: "no-store" })
       .then((r) => (r.ok ? (r.json() as Promise<GroupPendingResp>) : null))
       .then((j) => {
-        if (!alive || !j || !j.ok) return;
+        if (codeRef.current !== code || !j || !j.ok) return;
         const pending = Array.isArray(j.pending) ? j.pending : [];
-        setPendingInfo({ name: j.name ?? null, saved: Boolean(j.saved), pending });
+        setPendingInfo({ code, name: j.name ?? null, saved: Boolean(j.saved), pending });
         if (pending.length > 0) {
           setSeenPending((prev) => {
             const next = new Set(prev);
@@ -324,12 +435,14 @@ export default function GroupTab({ initialCode, initialMembers, initialMeUserId 
         }
       })
       .catch(() => {});
-    return () => {
-      alive = false;
-    };
   }, [code, memberKey, outgoingCount, pendingTick]);
 
-  const pendingCount = pendingInfo?.pending.length ?? 0;
+  const livePending = pendingInfo && pendingInfo.code === code ? pendingInfo : null;
+  // Fröets väntande rader (från start-svaret) visas tills serverns lista kommit.
+  const pendingView: PendingInfo | null =
+    livePending ?? (seed ? { name: seed.name, saved: seed.saved ?? false, pending: seed.pending } : null);
+
+  const pendingCount = pendingView?.pending.length ?? 0;
   useEffect(() => {
     if (!code || pendingCount === 0) return;
     const id = window.setInterval(() => setPendingTick((n) => n + 1), 10_000);
@@ -380,8 +493,9 @@ export default function GroupTab({ initialCode, initialMembers, initialMeUserId 
         const newCode = data.code || data.group?.code;
         if (newCode) {
           setCode(newCode);
-          // nw_group-cookien sattes av servern — store:n plockar upp nya gruppen.
-          void refreshSocial();
+          // nw_group-cookien sattes av servern — store:n plockar upp nya gruppen
+          // (färsk hämtning: en pågående poll startade med den gamla cookien).
+          void refreshSocialFresh();
           // Bust:a router-cachen så /swipe renderas om med nw_group-cookien.
           router.refresh();
           // Gäst i en grupp = andra ser "Gäst" och gruppen försvinner med sessionen.
@@ -398,7 +512,7 @@ export default function GroupTab({ initialCode, initialMembers, initialMeUserId 
         if (newCode) {
           setJoinOpen(false);
           setCode(newCode);
-          void refreshSocial();
+          void refreshSocialFresh();
           router.refresh();
           nudgeSignup("group");
         }
@@ -408,7 +522,7 @@ export default function GroupTab({ initialCode, initialMembers, initialMeUserId 
   const handleLeave = () => 
     void handleAction(
       () => apiCall<{ success: boolean }>("/api/group/leave", {}, t("networkError")),
-      () => { setCode(null); void refreshSocial(); router.refresh(); }
+      () => { setGroupSeed(null); setCode(null); void refreshSocial(); router.refresh(); }
     );
 
   const startGroupSwipe = () => {
@@ -466,9 +580,14 @@ export default function GroupTab({ initialCode, initialMembers, initialMeUserId 
 
   if (code) {
     const groupName =
-      (social.groupCode === code ? social.groupName : null) ?? settingsName ?? pendingInfo?.name ?? null;
-    const pending = (pendingInfo?.pending ?? []).filter((p) => !memberIds.has(p.id));
-    const canSave = members.length >= 2 && pendingInfo !== null && !pendingInfo.saved;
+      (social.groupCode === code ? social.groupName : null) ??
+      settingsName ??
+      livePending?.name ??
+      seed?.name ??
+      null;
+    const pending = (pendingView?.pending ?? []).filter((p) => !memberIds.has(p.id));
+    // Bara på serverns besked om "saved" (fröet vet inte alltid).
+    const canSave = members.length >= 2 && livePending !== null && !livePending.saved;
     const memberLabel = (m: PublicMember) => m.displayName ?? m.username ?? t("unknown");
 
     return (
@@ -525,7 +644,8 @@ export default function GroupTab({ initialCode, initialMembers, initialMeUserId 
             {members.map((m) => {
               const isMe = meUserId === m.userId;
               const joined = !isMe && seenPending.has(m.userId);
-              const name = memberLabel(m);
+              // Egna raden före att namnet hunnit laddas: "Du" i stället för "Okänd".
+              const name = isMe && !m.displayName && !m.username ? t("you") : memberLabel(m);
               return (
                 <li
                   key={m.userId}
@@ -642,7 +762,14 @@ export default function GroupTab({ initialCode, initialMembers, initialMeUserId 
             code={code}
             open={settingsOpen}
             onClose={() => setSettingsOpen(false)}
-            onSaved={(s) => setGroupSettings(s)}
+            onSaved={(s) =>
+              setSettingsState((prev) => ({
+                code,
+                isCreator: true,
+                settings: s,
+                name: prev && prev.code === code ? prev.name : (seed?.name ?? null),
+              }))
+            }
           />
         )}
 
@@ -759,9 +886,13 @@ export default function GroupTab({ initialCode, initialMembers, initialMeUserId 
           setPresets((list) => list.filter((p) => p.id !== id));
         }}
         onStarted={(resp) => {
+          // Klienten har redan allt för den nya gruppen: namn, inställningar
+          // och vilka som bjöds in (med push eller inte). Seeda vyn i samma
+          // render som koden sätts — serverns svar ersätter fröet fält för fält.
+          seedFromStart(resp, startPreset);
           setStartPreset(null);
           setCode(resp.code);
-          void refreshSocial();
+          void refreshSocialFresh();
           router.refresh();
         }}
       />

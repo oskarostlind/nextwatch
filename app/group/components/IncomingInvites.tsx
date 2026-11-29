@@ -13,6 +13,8 @@ import { useRouter } from "next/navigation";
 import { useGroupInvites, type Invite } from "@/lib/useGroupInvites";
 import { notify } from "@/app/components/lib/notify";
 import { funnel } from "@/lib/funnel";
+import { setGroupSeed } from "@/lib/activeGroupSeed";
+import { refreshSocialFresh } from "@/lib/socialStore";
 import { useTranslations } from "next-intl";
 import { AvatarStack, PersonAvatar, SettingsChips, personName } from "./QuickStartParts";
 
@@ -63,12 +65,25 @@ export default function IncomingInvites() {
       body: JSON.stringify({ id: inv.id, action: "accept" }),
     }).catch(() => null);
     setBusy(null);
-    void refresh();
     if (res?.ok) {
+      // Namn + inställningar finns redan i inbjudan — Grupp-fliken visar dem
+      // direkt (lib/activeGroupSeed) i stället för "Grupp" tills nästa poll.
+      const body = (await res.json().catch(() => null)) as { joined?: string } | null;
+      setGroupSeed({
+        code: typeof body?.joined === "string" && body.joined ? body.joined : inv.groupCode,
+        name: inv.group?.name ?? null,
+        settings: inv.group?.settings ?? null,
+        isCreator: false,
+        pending: [],
+        saved: null,
+      });
       if (inv.group?.name) funnel("qs_invite_joined", { others: inv.group.others?.length ?? 0 });
+      // Färsk hämtning: en pågående poll startade med den gamla nw_group-cookien.
+      void refreshSocialFresh();
       router.refresh();
       return;
     }
+    void refresh();
     // Servern kan neka av en begriplig anledning (gruppen full —
     // se lib/groupLimits). Utan det här hände ingenting synligt
     // när man tryckte Acceptera.

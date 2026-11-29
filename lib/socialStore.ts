@@ -188,7 +188,15 @@ async function fetchInvites(): Promise<void> {
   }
 }
 
+// Generation per medlemshämtning: bara den SENAST startade får skriva. Annars
+// kunde en polltick som startade innan nw_group-cookien byttes (t.ex. precis
+// före "Bjud in N och starta") landa efter den färska hämtningen och skriva
+// tillbaka den gamla gruppen — vyn visade då "1 av 1" tills nästa tick.
+let membersGen = 0;
+
 async function fetchMembers(): Promise<void> {
+  const gen = ++membersGen;
+  const stale = () => gen !== membersGen;
   const code = readGroupCodeFromCookie();
   if (!code) {
     if (state.groupCode !== null || state.members.length > 0) {
@@ -202,6 +210,7 @@ async function fetchMembers(): Promise<void> {
     const res = await fetch(`/api/group/members?code=${encodeURIComponent(code)}`, {
       cache: "no-store",
     });
+    if (stale()) return;
     if (res.status === 404) {
       // Servern har redan nollställt nw_group-cookien (gruppen borta, eller vi
       // är inte längre medlem — t.ex. utsparkade). Följ med lokalt så
@@ -218,6 +227,7 @@ async function fetchMembers(): Promise<void> {
     }
     if (!res.ok) return;
     const j = (await res.json()) as MembersResp;
+    if (stale()) return;
     if (!j?.ok || !Array.isArray(j.members)) return;
     setState({
       groupCode: code,
@@ -247,6 +257,25 @@ export function refreshSocial(): Promise<void> {
       refreshInFlight = null;
     });
   return refreshInFlight;
+}
+
+let refreshQueued: Promise<void> | null = null;
+
+/**
+ * Som refreshSocial(), men garanterat FÄRSK: pågår redan en hämtning (som kan
+ * ha startat innan servern satte en ny nw_group-cookie) körs en ny direkt
+ * efter den i stället för att återanvända den gamla. Används efter att en
+ * grupp skapats/startats/gåtts med i.
+ */
+export function refreshSocialFresh(): Promise<void> {
+  if (!refreshInFlight) return refreshSocial();
+  if (!refreshQueued) {
+    refreshQueued = refreshInFlight.then(() => {
+      refreshQueued = null;
+      return refreshSocial();
+    });
+  }
+  return refreshQueued;
 }
 
 /* ---------- poller (en enda för hela appen) ---------- */

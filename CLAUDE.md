@@ -57,6 +57,14 @@ Ratings writers (`swipe/decide`, `rate`, `ratings/save`) fire-and-forget `record
 - Solo swipe: `app/api/swipe/decide/route.ts` writes a `Rating` and, on "like", upserts into `watchlist`. Also `app/api/rate` and `app/api/ratings/save`.
 - Group: `app/api/group/*` — active endpoints are `create`, `join`, `leave`, `vote` (alias re-exporting `POST` from `votes/route.ts`), `invite` (+`invite/list`, `invite/respond`), `members`, `match` (+`match/ack`). The orphaned `status`/`info`/`recs`/`profile`/`votes/progress`/`my-friends`/bare `group` routes were removed in the 2026-07 cleanup. Active group is tracked by the `nw_group` cookie. Match resolution (`app/api/group/match/route.ts`) ranks candidates by LIKE count, requires `max(2, ceil(memberCount * 0.6))` likes, and uses `GroupMatchSeen` so an acknowledged match isn't shown again. UI: `app/group/swipe/Client.tsx`, live updates via `lib/useGroupMatch.ts` / `lib/useGroupInvites.ts`.
 
+### Snabbstart – sparade gäng (sedan 2026-11-29)
+Spec och beslut: **`docs/snabbstart.md`** (designfacit i `docs/snabbstart-design/`). Gruppen är fortfarande tillfällig; en *snabbstart* sparar namn + vilka som bjuds in + en kopia av gruppinställningarna, och "Starta" skapar en NY grupp och bjuder in alla.
+- **Lagring är rå SQL, inga Prisma-modeller** (`lib/groupPresets.ts`, `prisma/sql/2026-11-29_group_presets.sql`): `group_presets`, `group_preset_members` samt `groups.name` / `groups.preset_id`. Lägg ALDRIG de två kolumnerna i `schema.prisma` — en Prisma-kolumn som saknas i databasen fäller alla `prisma.group`-frågor. `ensurePresetSchema()` skapar allt idempotent vid första anrop.
+- **API** (kontrakt i `lib/groupPresetTypes.ts`): `group/presets` (GET/POST), `group/presets/[id]` (PATCH/DELETE), `group/presets/[id]/start`, `group/pending`; `invite/list`, `members` och `settings` har fått valfria fält (`expiresAt`, `group`, `name`).
+- Snabbstartens inbjudningar lever **2 h** (`PRESET_INVITE_TTL_MS`), manuella 5 min som förut. Pushen har `type: "group_invite"` med flit (befintliga app-builds och reglaget "Gruppinbjudningar" gäller). Start ger ingen värvningsbelöning.
+- Att spara kräver konto; medlemstaket (3/20) avgör om en snabbstart är låst. UI: `app/group/components/QuickStart*.tsx`, `SaveQuickStartSheet.tsx`, `PendingInviteRows.tsx`, `GroupSettingsForm.tsx` (delas med gruppens kugghjul).
+- `app/group/page.tsx` kör `verifyUid` på `nw_uid`: server components kan se det SIGNERADE värdet på requests där middleware förnyar cookien.
+
 ### TMDB integration
 `lib/tmdb.ts` is the typed helper (genre-name→id maps, `discoverByGenres`, poster URLs). ⚠️ **Token conventions are inconsistent** across the codebase: `lib/tmdb.ts` reads `TMDB_READ_TOKEN`/`TMDB_TOKEN`, while `recs/unified` and `group/match` read `TMDB_V4_TOKEN`/`TMDB_API_KEY`. The env file defines `TMDB_V4_TOKEN` + `TMDB_API_KEY`. When adding TMDB calls, match the convention already used by the route you're editing, and consider normalizing.
 

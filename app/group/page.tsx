@@ -3,6 +3,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 import { cookies } from "next/headers";
+import { verifyUid } from "@/lib/session";
 import prisma from "@/lib/prisma";
 import GroupClient from "./GroupClient";
 
@@ -101,7 +102,14 @@ async function loadFriendsInitial(me: string | null): Promise<FriendsInitial> {
 
 export default async function GroupPage() {
   const cookieStore = await cookies();
-  const me = cookieStore.get("nw_uid")?.value ?? null;
+  // Middleware normaliserar nw_uid till bare-uid:t, men på de requests där den
+  // samtidigt förnyar cookien (var 5:e minut) ser server components det
+  // SIGNERADE värdet "<uid>.<sig>" — Next lägger middlewarens Set-Cookie över
+  // request-cookien. Då matchade "jag" ingen medlem: egna raden fick "Anmäl" i
+  // stället för "Du". verifyUid ger bare-uid:t för ett signerat värde och null
+  // för ett redan normaliserat, därav fallbacken.
+  const rawUid = cookieStore.get("nw_uid")?.value ?? null;
+  const me = (await verifyUid(rawUid)) ?? rawUid;
   const code = cookieStore.get("nw_group")?.value ?? null;
 
   if (!code) {

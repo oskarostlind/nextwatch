@@ -6,6 +6,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import prisma, { withDbRetry } from "@/lib/prisma";
 import { apiMsg } from "@/lib/apiMessages";
+import { getGroupName } from "@/lib/groupPresets";
 
 type MemberDto = {
   id: string;
@@ -17,6 +18,8 @@ type Ok = {
   ok: true;
   code: string;
   members: MemberDto[];
+  /** Gruppens namn om den startades från en snabbstart, annars null (eller om kolumnen saknas). */
+  name: string | null;
 };
 
 type Err = { ok: false; message: string };
@@ -45,27 +48,34 @@ export async function GET(req: NextRequest) {
     // members-select) i stället för två seriella — det här är den hetast
     // pollade endpointen (var 5:e sekund på gruppytorna) och varje sparad
     // Neon-rundresa märks. withDbRetry fångar Neon-kallstart (P1001).
-    const group = await withDbRetry(() =>
-      prisma.group.findUnique({
-        where: { code },
-        select: {
-          code: true,
-          // Minimalt fälturval, bakåtkompatibelt mot UI:t.
-          members: {
-            select: {
-              user: {
-                select: {
-                  id: true,
-                  username: true,
-                  profile: { select: { displayName: true } },
+    //
+    // Namnet (groups.name, rå SQL — kolumnen står inte i schema.prisma) hämtas
+    // PARALLELLT med den frågan: ingen extra seriell rundresa i den hetaste
+    // routen. getGroupName kastar aldrig och ger null om kolumnen saknas.
+    const [group, name] = await Promise.all([
+      withDbRetry(() =>
+        prisma.group.findUnique({
+          where: { code },
+          select: {
+            code: true,
+            // Minimalt fälturval, bakåtkompatibelt mot UI:t.
+            members: {
+              select: {
+                user: {
+                  select: {
+                    id: true,
+                    username: true,
+                    profile: { select: { displayName: true } },
+                  },
                 },
               },
+              orderBy: { joinedAt: "asc" },
             },
-            orderBy: { joinedAt: "asc" },
           },
-        },
-      }),
-    );
+        }),
+      ),
+      getGroupName(code),
+    ]);
     if (!group) {
       if (jar.get("nw_group")?.value === code) {
         jar.set("nw_group", "", { path: "/", maxAge: 0, sameSite: "lax", secure: true, httpOnly: false });
@@ -104,7 +114,7 @@ export async function GET(req: NextRequest) {
       return bad("Not a member of this group.", 404);
     }
 
-    return NextResponse.json({ ok: true, code, members } as Ok, { status: 200 });
+    return NextResponse.json({ ok: true, code, members, name } as Ok, { status: 200 });
   } catch (e: unknown) {
     console.error("group/members GET error:", e);
     return bad(await apiMsg("internalError"));

@@ -33,16 +33,24 @@ export default function GroupBar({ code }: { code: string }) {
     social.groupCode === code ? social.members.map((m) => toMember(m, t("unknown"))) : [];
 
   const [mediaFilter, setMediaFilter] = useState<SwipeMediaFilter>("both");
+  // Snabbstart: gruppens namn (GET /api/group/members → social-store:n, eller
+  // GET /api/group/settings). Saknas det — grupp utan namn eller äldre
+  // server — visas koden som förut.
+  const [settingsName, setSettingsName] = useState<string | null>(null);
+  const groupName = (social.groupCode === code ? social.groupName : null) ?? settingsName;
 
   useEffect(() => {
     if (!code) return;
     let cancelled = false;
     void fetch(`/api/group/settings?code=${encodeURIComponent(code)}`, { cache: "no-store" })
-      .then((r) => r.json() as Promise<{ ok?: boolean; settings?: { mediaFilter?: SwipeMediaFilter } }>)
+      .then(
+        (r) =>
+          r.json() as Promise<{ ok?: boolean; name?: string | null; settings?: { mediaFilter?: SwipeMediaFilter } }>,
+      )
       .then((j) => {
-        if (!cancelled && j?.ok && j.settings?.mediaFilter) {
-          setMediaFilter(j.settings.mediaFilter);
-        }
+        if (cancelled || !j?.ok) return;
+        if (j.settings?.mediaFilter) setMediaFilter(j.settings.mediaFilter);
+        setSettingsName(typeof j.name === "string" && j.name.trim() ? j.name : null);
       })
       .catch(() => {
         /* ignore */
@@ -86,9 +94,15 @@ export default function GroupBar({ code }: { code: string }) {
     <div className="sticky top-0 z-20 border-b border-white/10 bg-neutral-950/80 backdrop-blur">
       <div className="mx-auto flex w-full items-center justify-between px-4 py-2.5">
         <div className="flex items-center gap-2 text-sm font-semibold">
-          <span>
-            {t("groupLabel")} <span className="font-mono tracking-wider text-cyan-300">{code}</span>
-          </span>
+          {groupName ? (
+            <span className="max-w-[45vw] truncate text-cyan-300" title={code}>
+              {groupName}
+            </span>
+          ) : (
+            <span>
+              {t("groupLabel")} <span className="font-mono tracking-wider text-cyan-300">{code}</span>
+            </span>
+          )}
           {mediaLabelKey && (
             <span className="rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 text-[11px] font-medium text-cyan-200">
               {ts(mediaLabelKey)}

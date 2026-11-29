@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<title>Spara som snabbstart</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;font-family:-apple-system,"SF Pro Text",system-ui,sans-serif}
+a{color:#22d3ee;text-decoration:none}a:hover{color:#67e8f9}
+button,input{font:inherit}
+input[type=checkbox]{width:22px;height:22px;accent-color:#22d3ee;margin:0}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; box-sizing: border-box; overflow: hidden; background: #0a0a0a; color: #ffffff">
+  <div aria-hidden="true" style="padding: 36px 16px 0; opacity: .35; text-align: center">
+    <div style="font-size: 12px; letter-spacing: .08em; text-transform: uppercase; font-weight: 600; color: #6ee7b7">Match</div>
+    <div style="margin-top: 4px; font-size: 26px; font-weight: 700">Ni gillar samma film</div>
+    <div style="margin-top: 4px; font-size: 14px">Alla tre svepte höger</div>
+  </div>
+
+  <div role="dialog" aria-label="Spara som snabbstart" style="position: absolute; left: 0; right: 0; bottom: 0; box-sizing: border-box; border-radius: 24px 24px 0 0; border: 1px solid rgba(255,255,255,.1); border-bottom: 0; background: #171717; padding: 10px 20px 24px; display: flex; flex-direction: column; gap: 18px">
+    <div aria-hidden="true" style="width: 40px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.25); align-self: center"></div>
+
+    <div>
+      <h1 style="margin: 0; font-size: 24px; font-weight: 700">Spara gänget?</h1>
+      <p style="margin: 6px 0 0; font-size: 14px; line-height: 1.45; color: rgba(255,255,255,.65)">Nästa gång startar du samma grupp med ett tryck. Alla bjuds in och inställningarna följer med.</p>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 6px">
+      <label for="namn" style="font-size: 13px; font-weight: 600; color: rgba(255,255,255,.65)">Namn</label>
+      <input id="namn" type="text" value="Fredagsmys" style="height: 48px; box-sizing: border-box; padding: 0 14px; border-radius: 14px; border: 1px solid rgba(34,211,238,.6); background: rgba(255,255,255,.05); color: #ffffff; font-size: 16px">
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 8px">
+      <h2 style="margin: 0; font-size: 13px; font-weight: 600; color: rgba(255,255,255,.65)">Vilka ska bjudas in?</h2>
+      <label style="min-height: 52px; box-sizing: border-box; padding: 8px 14px; border-radius: 14px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.04); display: flex; align-items: center; gap: 12px">
+        <span style="width: 32px; height: 32px; border-radius: 50%; background: #fbbf24; color: #0a0a0a; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0">S</span>
+        <span style="flex-grow: 1; font-size: 15px; font-weight: 600">Sara</span>
+        <input type="checkbox" checked>
+      </label>
+      <label style="min-height: 52px; box-sizing: border-box; padding: 8px 14px; border-radius: 14px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.04); display: flex; align-items: center; gap: 12px">
+        <span style="width: 32px; height: 32px; border-radius: 50%; background: #38bdf8; color: #0a0a0a; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0">J</span>
+        <span style="flex-grow: 1; font-size: 15px; font-weight: 600">Jonas</span>
+        <input type="checkbox" checked>
+      </label>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 8px">
+      <h2 style="margin: 0; font-size: 13px; font-weight: 600; color: rgba(255,255,255,.65)">Inställningar som sparas</h2>
+      <div style="display: flex; flex-wrap: wrap; gap: 6px">
+        <span style="font-size: 12px; padding: 5px 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,.14); color: rgba(255,255,255,.85)">Netflix</span>
+        <span style="font-size: 12px; padding: 5px 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,.14); color: rgba(255,255,255,.85)">Disney+</span>
+        <span style="font-size: 12px; padding: 5px 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,.14); color: rgba(255,255,255,.85)">Film</span>
+        <span style="font-size: 12px; padding: 5px 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,.14); color: rgba(255,255,255,.85)">Komedi</span>
+        <span style="font-size: 12px; padding: 5px 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,.14); color: rgba(255,255,255,.85)">Feelgood</span>
+        <span style="font-size: 12px; padding: 5px 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,.14); color: rgba(255,255,255,.85)">Från 11 år</span>
+        <span style="font-size: 12px; padding: 5px 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,.14); color: rgba(255,255,255,.85)">Match: 2 av 3</span>
+      </div>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 8px">
+      <a href="Main.dc.html" style="height: 52px; border-radius: 16px; background: #22d3ee; color: #0a0a0a; font-size: 16px; font-weight: 700; display: flex; align-items: center; justify-content: center">Spara som snabbstart</a>
+      <a href="Igang.dc.html" style="height: 44px; color: rgba(255,255,255,.75); font-size: 14px; font-weight: 600; display: flex; align-items: center; justify-content: center">Inte nu</a>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

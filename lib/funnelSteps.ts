@@ -111,6 +111,18 @@ export const FUNNEL_GROUPS: FunnelGroup[] = [
     ],
   },
   {
+    title: "Snabbstart",
+    hint: "Sparade gäng i Grupp-fliken sedan 2026-11-29 (docs/snabbstart.md). Bara enheter som fortfarande spåras (nya, ≤ 14 dagar).",
+    steps: [
+      { name: "qs_save_prompt", label: "Såg ”Spara gänget?” (props.via = button/auto)" },
+      { name: "qs_saved", label: "…sparade en snabbstart", indent: true },
+      { name: "qs_start_sheet", label: "Öppnade ”Vilka är med ikväll?”" },
+      { name: "qs_started", label: "…startade en grupp från snabbstarten (props: invited, unreachable)", indent: true },
+      { name: "qs_link_sent", label: "Skickade länk till en inbjuden med notiser av" },
+      { name: "qs_invite_joined", label: "Gick med via en snabbstartsinbjudan" },
+    ],
+  },
+  {
     title: "Resten av appen",
     steps: [
       { name: "view:watchlist", label: "Öppnade bevakningslistan" },

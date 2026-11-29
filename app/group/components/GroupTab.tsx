@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { Copy, LogOut, UserPlus, Users, Plus, Check, Play, Settings, Sparkles, X } from "lucide-react";
+import { Check, Play, SlidersHorizontal, Sparkles, X } from "lucide-react";
 import Modal from "@/app/components/ui/Modal";
 import PosterImage from "@/app/components/ui/PosterImage";
 import { fieldClass } from "@/app/components/ui/kit";
@@ -14,8 +15,47 @@ import CoachMarkTour from "@/app/components/client/tours/CoachMarkTour";
 import { GROUP_ACTIVE_STEPS, GROUPS_START_STEPS } from "@/lib/tours/coachSteps";
 import type { PublicMember } from "../GroupClient";
 import { useTranslations } from "next-intl";
-import { nudgeSignup } from "@/lib/signupNudge";
+import { nudgeAllowed, nudgeSignup } from "@/lib/signupNudge";
+import { isGuest } from "@/lib/accountStatus";
+import { openPremiumUpsell } from "@/lib/adUpsellEvent";
+import { isNativeStoreApp } from "@/lib/premiumPurchase";
+import { notify } from "@/app/components/lib/notify";
+import type { GroupSettings } from "@/lib/groupSettings";
+import type { GroupPendingResp, PresetDto } from "@/lib/groupPresetTypes";
 import InviteLinkPanel from "./InviteLinkPanel";
+import QuickStartSection from "./QuickStartSection";
+import QuickStartSheet from "./QuickStartSheet";
+import SaveQuickStartSheet from "./SaveQuickStartSheet";
+import PendingInviteRows, { type PendingInvitee } from "./PendingInviteRows";
+import { PersonAvatar, SettingsChips, fetchPresets } from "./QuickStartParts";
+
+// Premiumarket (PlanPicker + PlanLegal, 3.1.2c) för "Lås upp" i apparna.
+// Laddas bara när det behövs — samma mönster som swipe-sidan.
+const PremiumUpsellModal = dynamic(() => import("@/app/components/client/PremiumUpsellModal"), {
+  ssr: false,
+});
+
+/** Väntande inbjudningar + namn/sparat-läge från GET /api/group/pending. */
+type PendingInfo = { name: string | null; saved: boolean; pending: PendingInvitee[] };
+
+/** Vilka som setts som "inbjuden · väntar" i gruppen — de får "Gick med" när de dyker upp. */
+const seenPendingKey = (code: string) => `nw_qs_seen_${code}`;
+function readSeenPending(code: string): Set<string> {
+  try {
+    const raw = sessionStorage.getItem(seenPendingKey(code));
+    const arr = raw ? (JSON.parse(raw) as unknown) : [];
+    return new Set(Array.isArray(arr) ? arr.filter((x): x is string => typeof x === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+function writeSeenPending(code: string, ids: Set<string>) {
+  try {
+    sessionStorage.setItem(seenPendingKey(code), JSON.stringify(Array.from(ids).slice(-50)));
+  } catch {
+    /* privat läge */
+  }
+}
 
 type GroupResponse = {
   code?: string;
@@ -52,6 +92,7 @@ async function apiCall<T>(
 
 type Props = {
   initialCode: string | null;
+  /** Visas inte längre (designen har bara gruppkoden), men GroupClient skickar den fortfarande. */
   initialRegion?: string;
   initialMembers: PublicMember[];
   initialMeUserId?: string | null;
@@ -126,17 +167,14 @@ function CommonWatchlistSection({ code, memberCount }: { code: string; memberCou
   );
 }
 
-export default function GroupTab({ initialCode, initialRegion, initialMembers, initialMeUserId }: Props) {
+export default function GroupTab({ initialCode, initialMembers, initialMeUserId }: Props) {
   const t = useTranslations("group");
   const router = useRouter();
   const [code, setCode] = useState<string | null>(initialCode);
-  const [region] = useState<string | undefined>(initialRegion);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
-  // Kort visuell kvittens på Kopiera (ikonen växlar till en bock) — toasten
-  // gör själva jobbet, den här bara bekräftar på knappen man just tryckte på.
-  const [copied, setCopied] = useState(false);
+  const [joinOpen, setJoinOpen] = useState(false);
 
   const [invitedIds, setInvitedIds] = useState<Set<string>>(new Set());
 
@@ -171,12 +209,6 @@ export default function GroupTab({ initialCode, initialRegion, initialMembers, i
     setInvitedIds(new Set());
   }, [code]);
 
-  useEffect(() => {
-    if (!copied) return;
-    const t = window.setTimeout(() => setCopied(false), 1500);
-    return () => window.clearTimeout(t);
-  }, [copied]);
-
   const members: PublicMember[] =
     social.membersReady && social.groupCode === code
       ? social.members.map((m) => ({
@@ -185,6 +217,9 @@ export default function GroupTab({ initialCode, initialRegion, initialMembers, i
           displayName: m.displayName,
         }))
       : initialMembers || [];
+  const avatarById = new Map(
+    (social.groupCode === code ? social.members : []).map((m) => [m.id, m.avatarId ?? null] as const),
+  );
 
   const friends = social.friends.map((f) => ({
     id: f.id,
@@ -201,17 +236,29 @@ export default function GroupTab({ initialCode, initialRegion, initialMembers, i
   // Kugghjulet visas bara för gruppens skapare (servern verifierar också vid PATCH).
   const [isCreator, setIsCreator] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // Gruppens inställningar (chipsen på kortet) + namnet. Båda valfria i
+  // äldre server-svar — då visas "Automatiska inställningar" och "Grupp".
+  const [groupSettings, setGroupSettings] = useState<GroupSettings | null>(null);
+  const [settingsName, setSettingsName] = useState<string | null>(null);
 
   useEffect(() => {
     if (!code) {
       setIsCreator(false);
+      setGroupSettings(null);
+      setSettingsName(null);
       return;
     }
     let cancelled = false;
     void fetch(`/api/group/settings?code=${encodeURIComponent(code)}`, { cache: "no-store" })
-      .then((r) => r.json() as Promise<{ ok?: boolean; isCreator?: boolean }>)
+      .then(
+        (r) =>
+          r.json() as Promise<{ ok?: boolean; isCreator?: boolean; settings?: GroupSettings; name?: string | null }>,
+      )
       .then((j) => {
-        if (!cancelled) setIsCreator(Boolean(j?.ok && j.isCreator));
+        if (cancelled) return;
+        setIsCreator(Boolean(j?.ok && j.isCreator));
+        setGroupSettings(j?.ok && j.settings ? j.settings : null);
+        setSettingsName(j?.ok && typeof j.name === "string" && j.name.trim() ? j.name : null);
       })
       .catch(() => {
         if (!cancelled) setIsCreator(false);
@@ -233,6 +280,86 @@ export default function GroupTab({ initialCode, initialRegion, initialMembers, i
     // den i deps skulle bara riskera en extra hämtning vid språkbyte.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [meUserId]);
+
+  /* ---------- Snabbstart: väntande inbjudningar i aktiv grupp ---------- */
+
+  const [pendingInfo, setPendingInfo] = useState<PendingInfo | null>(null);
+  const [pendingTick, setPendingTick] = useState(0);
+  const [seenPending, setSeenPending] = useState<Set<string>>(new Set());
+  const [saveOpen, setSaveOpen] = useState(false);
+
+  useEffect(() => {
+    setPendingInfo(null);
+    setSeenPending(code ? readSeenPending(code) : new Set());
+  }, [code]);
+
+  // Hämtas när gruppen byts, när medlemslistan eller mina utgående
+  // inbjudningar ändras (socialpollens takt), och var 10:e s medan något väntar.
+  // Saknas routen (äldre server) blir pendingInfo null: inga väntande rader och
+  // ingen "Spara som snabbstart".
+  const memberKey = members.map((m) => m.userId).join(",");
+  const outgoingCount = social.invitesOutgoing.length;
+  useEffect(() => {
+    if (!code) return;
+    let alive = true;
+    void fetch(`/api/group/pending?code=${encodeURIComponent(code)}`, { cache: "no-store" })
+      .then((r) => (r.ok ? (r.json() as Promise<GroupPendingResp>) : null))
+      .then((j) => {
+        if (!alive || !j || !j.ok) return;
+        const pending = Array.isArray(j.pending) ? j.pending : [];
+        setPendingInfo({ name: j.name ?? null, saved: Boolean(j.saved), pending });
+        if (pending.length > 0) {
+          setSeenPending((prev) => {
+            const next = new Set(prev);
+            let changed = false;
+            for (const p of pending) {
+              if (next.has(p.id)) continue;
+              next.add(p.id);
+              changed = true;
+            }
+            if (!changed) return prev;
+            writeSeenPending(code, next);
+            return next;
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [code, memberKey, outgoingCount, pendingTick]);
+
+  const pendingCount = pendingInfo?.pending.length ?? 0;
+  useEffect(() => {
+    if (!code || pendingCount === 0) return;
+    const id = window.setInterval(() => setPendingTick((n) => n + 1), 10_000);
+    return () => window.clearInterval(id);
+  }, [code, pendingCount]);
+
+  /* ---------- Snabbstart: listan (ingen aktiv grupp) ---------- */
+
+  const [presets, setPresets] = useState<PresetDto[]>([]);
+  const [startPreset, setStartPreset] = useState<PresetDto | null>(null);
+
+  const loadPresets = useCallback(() => {
+    void fetchPresets().then((r) => setPresets(r?.presets ?? []));
+  }, []);
+
+  useEffect(() => {
+    if (!code) loadPresets();
+  }, [code, loadPresets]);
+
+  const replacePreset = (p: PresetDto) => {
+    setPresets((list) => list.map((x) => (x.id === p.id ? p : x)));
+    setStartPreset((cur) => (cur && cur.id === p.id ? p : cur));
+  };
+
+  const unlockPreset = () => {
+    // Apparna: arket med butikens pris + villkor (3.1.2c). Webben: /premium.
+    if (isNativeStoreApp() && openPremiumUpsell({ reward: false })) return;
+    router.push("/premium");
+  };
+  const hasLocked = presets.some((p) => p.locked);
 
   const handleAction = async <T,>(action: () => Promise<T | { error: string }>, onSuccess: (data: T) => void) => {
     setBusy(true);
@@ -269,6 +396,7 @@ export default function GroupTab({ initialCode, initialRegion, initialMembers, i
       (data) => { 
         const newCode = data.code || data.group?.code;
         if (newCode) {
+          setJoinOpen(false);
           setCode(newCode);
           void refreshSocial();
           router.refresh();
@@ -319,23 +447,60 @@ export default function GroupTab({ initialCode, initialRegion, initialMembers, i
     void refreshSocial();
   };
 
+  const copyCode = (c: string) =>
+    void navigator.clipboard
+      .writeText(c)
+      .then(() => window.dispatchEvent(new CustomEvent("app:toast", { detail: t("codeCopied") })))
+      .catch(() => {});
+
+  const openSaveSheet = async () => {
+    // Att spara kräver konto. Gästen får konto-puffen (en gång per enhet);
+    // har den redan visats räcker en notis.
+    if (await isGuest()) {
+      if (nudgeAllowed("group")) nudgeSignup("group");
+      else notify(t("quick.accountRequired"));
+      return;
+    }
+    setSaveOpen(true);
+  };
+
   if (code) {
+    const groupName =
+      (social.groupCode === code ? social.groupName : null) ?? settingsName ?? pendingInfo?.name ?? null;
+    const pending = (pendingInfo?.pending ?? []).filter((p) => !memberIds.has(p.id));
+    const canSave = members.length >= 2 && pendingInfo !== null && !pendingInfo.saved;
+    const memberLabel = (m: PublicMember) => m.displayName ?? m.username ?? t("unknown");
+
     return (
-      <div className="space-y-4">
+      <div className="flex flex-col gap-3.5">
         {error && <div className="rounded-xl bg-rose-500/10 px-4 py-3 text-sm text-rose-400">{error}</div>}
 
         <button
           type="button"
           data-tour="group-start-swipe"
           onClick={startGroupSwipe}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 py-3.5 text-base font-semibold text-white shadow-lg shadow-emerald-600/20 transition hover:bg-emerald-500"
+          className="flex h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-400 text-base font-bold text-[#0a0a0a] transition hover:bg-emerald-300"
         >
-          <Play className="h-5 w-5" /> {t("startGroupSwipe")}
+          <Play aria-hidden className="h-4 w-4 fill-current" strokeWidth={0} /> {t("startGroupSwipe")}
         </button>
+        {pending.length > 0 && (
+          <p className="-mt-1.5 text-center text-xs text-white/65">{t("quick.catchUp")}</p>
+        )}
 
-        <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
-          <div className="flex items-start justify-between">
-            <p className="text-xs font-medium uppercase tracking-wide text-white/60">{t("groupCode")}</p>
+        <div className="flex flex-col gap-3 rounded-[18px] border border-white/10 bg-white/5 p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="truncate text-xl font-bold">{groupName ?? t("quick.groupFallback")}</h2>
+              <button
+                type="button"
+                onClick={() => copyCode(code)}
+                aria-label={t("quick.copyCodeAria", { code })}
+                className="relative mt-0.5 text-left text-xs text-white/65 after:absolute after:-inset-x-2 after:-inset-y-3.5"
+              >
+                {t("quick.codeLabel")}{" "}
+                <span className="font-mono tracking-[0.08em] text-cyan-300">{code}</span>
+              </button>
+            </div>
             {isCreator && (
               <button
                 type="button"
@@ -343,92 +508,100 @@ export default function GroupTab({ initialCode, initialRegion, initialMembers, i
                 title={t("groupSettings")}
                 data-tour="group-settings"
                 onClick={() => setSettingsOpen(true)}
-                className="relative flex h-8 w-8 items-center justify-center rounded-full border border-white/10 text-white/60 transition after:absolute after:-inset-1.5 hover:bg-white/10 hover:text-white"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/[0.14] bg-transparent text-white transition hover:bg-white/10"
               >
-                <Settings className="h-4 w-4" />
+                <SlidersHorizontal aria-hidden className="h-[18px] w-[18px]" />
               </button>
             )}
           </div>
-          <div className="mt-1 flex items-baseline gap-2">
-            <h2 className="font-mono text-3xl font-bold tracking-wider text-white">{code}</h2>
-            {region && <span className="text-xs text-white/60">{region}</span>}
-          </div>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                void navigator.clipboard
-                  .writeText(code)
-                  .then(() => {
-                    setCopied(true);
-                    window.dispatchEvent(new CustomEvent("app:toast", { detail: t("codeCopied") }));
-                  })
-                  .catch(() => {})
-              }
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 px-3 py-2 text-sm hover:bg-white/5"
-            >
-              {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {t("copy")}
-            </button>
-            <button
-              type="button"
-              data-tour="group-invite"
-              onClick={openInviteModal}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-2 text-sm font-semibold text-black hover:bg-white/90"
-            >
-              <UserPlus className="h-4 w-4" /> {t("invite")}
-            </button>
-            <button
-              type="button"
-              onClick={handleLeave}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/20 px-3 py-2 text-sm text-rose-400 hover:bg-rose-500/10"
-            >
-              <LogOut className="h-4 w-4" /> {t("leave")}
-            </button>
-          </div>
+          <SettingsChips settings={groupSettings} size={members.length || null} />
         </div>
 
-        <div>
-          <h3 className="mb-2 flex items-center gap-2 text-sm font-medium text-white/60">
-            <Users className="h-4 w-4" /> {t("members", { count: members.length })}
+        <div className="flex flex-col gap-2">
+          <h3 className="m-0 text-[13px] font-semibold text-white/60">
+            {t("quick.membersHeading", { joined: members.length, total: members.length + pending.length })}
           </h3>
-          <ul className="space-y-2">
-            {members.map((m) => (
-              <li
-                key={m.userId}
-                className="flex items-center justify-between rounded-xl border border-white/5 bg-white/[0.03] px-4 py-3"
-              >
-                <span className="font-medium text-white/90">{m.displayName ?? m.username ?? t("unknown")}</span>
-                <span className="flex items-center gap-2">
-                  {meUserId === m.userId ? (
-                    <span className="text-xs text-white/60">{t("you")}</span>
-                  ) : (
-                    <>
-                      {/* Guideline 1.2: anmälan nåbar där andra användare visas. */}
-                      <button
-                        type="button"
-                        onClick={() => setReportMemberId(m.userId)}
-                        className="rounded-lg px-2 py-1 text-[11px] font-medium text-white/45 transition hover:bg-rose-500/10 hover:text-rose-300"
-                      >
-                        {t("report")}
-                      </button>
-                      {isCreator ? (
+          <ul className="flex flex-col gap-2">
+            {members.map((m) => {
+              const isMe = meUserId === m.userId;
+              const joined = !isMe && seenPending.has(m.userId);
+              const name = memberLabel(m);
+              return (
+                <li
+                  key={m.userId}
+                  className={`flex min-h-14 items-center gap-3 rounded-[14px] border px-3.5 py-2 ${
+                    joined ? "border-emerald-400/30 bg-emerald-400/[0.07]" : "border-white/[0.06] bg-white/[0.03]"
+                  }`}
+                >
+                  <PersonAvatar id={m.userId} name={name} avatarId={avatarById.get(m.userId)} size={36} white={isMe} />
+                  <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{name}</span>
+                  <span className="flex shrink-0 items-center gap-2">
+                    {isMe ? (
+                      <span className="text-xs text-white/65">{t("you")}</span>
+                    ) : (
+                      <>
+                        {joined && (
+                          <span className="flex items-center gap-1 text-xs font-semibold text-emerald-300">
+                            <Check aria-hidden className="h-3.5 w-3.5" strokeWidth={3} /> {t("quick.joined")}
+                          </span>
+                        )}
+                        {/* Guideline 1.2: anmälan nåbar där andra användare visas. */}
                         <button
                           type="button"
-                          aria-label={t("removeMemberAria", { name: m.displayName ?? m.username ?? t("member") })}
-                          title={t("removeFromGroup")}
-                          onClick={() => void removeMember(m.userId)}
-                          className="relative flex h-7 w-7 items-center justify-center rounded-full border border-rose-500/20 text-rose-400 transition after:absolute after:-inset-1.5 hover:bg-rose-500/10"
+                          onClick={() => setReportMemberId(m.userId)}
+                          className="relative rounded-lg px-2 py-1 text-[11px] font-medium text-white/45 transition after:absolute after:-inset-2 hover:bg-rose-500/10 hover:text-rose-300"
                         >
-                          <X className="h-4 w-4" />
+                          {t("report")}
                         </button>
-                      ) : null}
-                    </>
-                  )}
-                </span>
-              </li>
-            ))}
+                        {isCreator ? (
+                          <button
+                            type="button"
+                            aria-label={t("removeMemberAria", { name: m.displayName ?? m.username ?? t("member") })}
+                            title={t("removeFromGroup")}
+                            onClick={() => void removeMember(m.userId)}
+                            className="relative flex h-7 w-7 items-center justify-center rounded-full border border-rose-500/20 text-rose-400 transition after:absolute after:-inset-2 hover:bg-rose-500/10"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        ) : null}
+                      </>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+            <PendingInviteRows code={code} groupName={groupName} pending={pending} />
           </ul>
         </div>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            data-tour="group-invite"
+            onClick={openInviteModal}
+            className="h-11 rounded-xl border border-white/[0.14] bg-transparent text-sm text-white transition hover:bg-white/5"
+          >
+            {t("quick.inviteMore")}
+          </button>
+          <button
+            type="button"
+            onClick={handleLeave}
+            disabled={busy}
+            className="h-11 rounded-xl border border-rose-400/35 bg-transparent text-sm text-rose-300 transition hover:bg-rose-500/10 disabled:opacity-50"
+          >
+            {t("leave")}
+          </button>
+        </div>
+
+        {canSave && (
+          <button
+            type="button"
+            onClick={() => void openSaveSheet()}
+            className="h-11 rounded-xl border border-cyan-400/40 bg-transparent text-sm font-semibold text-cyan-300 transition hover:bg-cyan-400/10"
+          >
+            {t("quick.saveAsQuick")}
+          </button>
+        )}
 
         <CommonWatchlistSection code={code} memberCount={members.length} />
 
@@ -465,8 +638,22 @@ export default function GroupTab({ initialCode, initialRegion, initialMembers, i
         </Modal>
 
         {isCreator && (
-          <GroupSettingsModal code={code} open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+          <GroupSettingsModal
+            code={code}
+            open={settingsOpen}
+            onClose={() => setSettingsOpen(false)}
+            onSaved={(s) => setGroupSettings(s)}
+          />
         )}
+
+        <SaveQuickStartSheet
+          open={saveOpen}
+          code={code}
+          via="button"
+          meUserId={meUserId}
+          onClose={() => setSaveOpen(false)}
+          onSaved={() => setPendingInfo((prev) => (prev ? { ...prev, saved: true } : prev))}
+        />
 
         {/* Bjud in / inställningar / starta swipe förklaras först när man
             FAKTISKT är med i en grupp — tidigare pekade de på knappar som inte
@@ -476,58 +663,110 @@ export default function GroupTab({ initialCode, initialRegion, initialMembers, i
     );
   }
 
+  const hasPresets = presets.length > 0;
+  const linkPanel = (
+    // Bjud in med länk — samma som kortet i första sessionen, men alltid
+    // här. Länken skapar gruppen åt dig, så vyn byter direkt. Överst när det
+    // inte finns några snabbstarter (som förut), annars under "Ny grupp".
+    <InviteLinkPanel
+      onGroupReady={(c) => {
+        setCode(c);
+        router.refresh();
+      }}
+    />
+  );
+
   return (
-    <div className="space-y-4" data-tour="group-join-create">
+    <div className="space-y-5" data-tour="group-join-create">
       {error && <div className="rounded-xl bg-rose-500/10 px-4 py-3 text-sm text-rose-400">{error}</div>}
 
-      {/* Bjud in med länk — samma som kortet i första sessionen, men alltid
-          här. Länken skapar gruppen åt dig, så vyn byter direkt. */}
-      <InviteLinkPanel
-        onGroupReady={(c) => {
-          setCode(c);
+      {hasPresets ? (
+        <QuickStartSection presets={presets} onStart={(p) => setStartPreset(p)} onUnlock={unlockPreset} />
+      ) : (
+        linkPanel
+      )}
+
+      <section className="flex flex-col gap-2.5" aria-labelledby="qs-new-group">
+        <h2 id="qs-new-group" className="m-0 text-[13px] font-semibold text-white/60">
+          {t("quick.newGroup")}
+        </h2>
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => handleCreate()}
+            className="h-12 rounded-[14px] border border-white/[0.14] bg-white/5 text-sm font-semibold text-white transition hover:bg-white/10 disabled:opacity-50"
+          >
+            {t("createGroup")}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              setJoinOpen(true);
+            }}
+            className="h-12 rounded-[14px] border border-white/[0.14] bg-white/5 text-sm font-semibold text-white transition hover:bg-white/10"
+          >
+            {t("quick.joinWithCode")}
+          </button>
+        </div>
+      </section>
+
+      {hasPresets && linkPanel}
+
+      <Modal open={joinOpen} onClose={() => setJoinOpen(false)} labelledBy="qs-join-title">
+        <div className="p-2">
+          <h3 id="qs-join-title" className="mb-1 text-xl font-bold">
+            {t("joinGroupHeading")}
+          </h3>
+          <p className="mb-4 text-sm text-white/50">{t("joinGroupHint")}</p>
+          {error && <div className="mb-3 rounded-xl bg-rose-500/10 px-4 py-3 text-sm text-rose-400">{error}</div>}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const fd = new FormData(e.currentTarget);
+              handleJoin((fd.get("code") as string).trim().toUpperCase());
+            }}
+            className="flex gap-2"
+          >
+            <input
+              name="code"
+              placeholder="ABC123"
+              aria-label={t("groupCode")}
+              autoComplete="off"
+              autoCapitalize="characters"
+              className={`${fieldClass} font-mono text-sm uppercase`}
+              required
+            />
+            <button
+              disabled={busy}
+              type="submit"
+              className="min-h-11 shrink-0 rounded-xl bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-black hover:bg-cyan-400 disabled:opacity-50"
+            >
+              {t("join")}
+            </button>
+          </form>
+        </div>
+      </Modal>
+
+      <QuickStartSheet
+        preset={startPreset}
+        onClose={() => setStartPreset(null)}
+        friends={social.friends}
+        onPresetChange={replacePreset}
+        onDeleted={(id) => {
+          setStartPreset(null);
+          setPresets((list) => list.filter((p) => p.id !== id));
+        }}
+        onStarted={(resp) => {
+          setStartPreset(null);
+          setCode(resp.code);
+          void refreshSocial();
           router.refresh();
         }}
       />
 
-      <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
-        <h3 className="mb-1 font-semibold">{t("joinGroupHeading")}</h3>
-        <p className="mb-4 text-sm text-white/50">{t("joinGroupHint")}</p>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const fd = new FormData(e.currentTarget);
-            handleJoin((fd.get("code") as string).trim().toUpperCase());
-          }}
-          className="flex gap-2"
-        >
-          <input
-            name="code"
-            placeholder="ABC123"
-            className={`${fieldClass} font-mono text-sm uppercase`}
-            required
-          />
-          <button
-            disabled={busy}
-            type="submit"
-            className="shrink-0 rounded-xl bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-black hover:bg-cyan-400 disabled:opacity-50"
-          >
-            {t("join")}
-          </button>
-        </form>
-      </div>
-
-      <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
-        <h3 className="mb-1 font-semibold">{t("createGroupHeading")}</h3>
-        <p className="mb-4 text-sm text-white/50">{t("createGroupHint")}</p>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => handleCreate()}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-500 py-2.5 text-sm font-semibold text-black hover:bg-cyan-400 disabled:opacity-50"
-        >
-          <Plus className="h-4 w-4" /> {t("createGroup")}
-        </button>
-      </div>
+      {hasLocked && isNativeStoreApp() ? <PremiumUpsellModal /> : null}
 
       <CoachMarkTour tourId="groups-tour" steps={GROUPS_START_STEPS} />
     </div>

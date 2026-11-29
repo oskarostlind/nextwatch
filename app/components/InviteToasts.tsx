@@ -65,9 +65,14 @@ export default function InviteToasts() {
         if (seenRef.current.has(id)) continue;
         seenRef.current.add(id);
         const name = inv.from?.displayName ?? inv.from?.username ?? t("someone");
+        // Snabbstart: namngiven grupp → "Oskar startade Fredagsmys" (samma
+        // text som pushen). Utan namn (eller äldre server-svar): koden som förut.
+        const groupName = inv.group?.name?.trim();
         next.push({
           id,
-          message: t("toastGroupInvite", { name, code: inv.groupCode }),
+          message: groupName
+            ? t("quick.toastStarted", { name, group: groupName })
+            : t("toastGroupInvite", { name, code: inv.groupCode }),
           type: "group",
         });
       }

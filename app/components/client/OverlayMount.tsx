@@ -8,6 +8,48 @@ import { useGroupMatchPolling } from "../../../lib/useGroupMatch";
 import { GROUP_VOTED_EVENT } from "../../../lib/groupVoteEvent";
 import { markTitleRated } from "../../../lib/swipeDeckStore";
 import { useTranslations } from "next-intl";
+import dynamic from "next/dynamic";
+import { getSocialSnapshot } from "../../../lib/socialStore";
+import { getAccountStatus } from "../../../lib/accountStatus";
+import type { GroupPendingResp } from "../../../lib/groupPresetTypes";
+
+/* ---------- Snabbstart: "Spara gänget?" efter en match ---------- */
+
+// Lat-laddad: OverlayMount sitter i root-layouten, arket behövs sällan.
+const SaveQuickStartSheet = dynamic(() => import("@/app/group/components/SaveQuickStartSheet"), { ssr: false });
+
+// docs/snabbstart.md vy 5: arket öppnas automatiskt EN gång per grupp när
+// matchöverlägget stängs — om gruppen har ≥ 2 medlemmar, gänget inte redan är
+// sparat och användaren har ett konto (gäster tillfrågas inte här).
+const qsPromptKey = (code: string) => `nw_qs_prompt_${code}`;
+
+async function shouldPromptSaveQuickStart(code: string): Promise<boolean> {
+  try {
+    if (localStorage.getItem(qsPromptKey(code))) return false;
+  } catch {
+    return false; // privat läge — hellre ingen fråga än en som tjatar
+  }
+  const snap = getSocialSnapshot();
+  if (snap.groupCode === code && snap.membersReady && snap.members.length < 2) return false;
+  const status = await getAccountStatus();
+  if (!status?.hasAccount) return false;
+  try {
+    const res = await fetch(`/api/group/pending?code=${encodeURIComponent(code)}`, { cache: "no-store" });
+    if (!res.ok) return false; // äldre server utan snabbstart
+    const j = (await res.json()) as GroupPendingResp;
+    if (!j.ok || j.saved) return false;
+  } catch {
+    return false;
+  }
+  const after = getSocialSnapshot();
+  if (after.groupCode !== code || after.members.length < 2) return false;
+  try {
+    localStorage.setItem(qsPromptKey(code), String(Date.now()));
+  } catch {
+    return false;
+  }
+  return true;
+}
 
 /* ---------- Betygsätt tidigare gruppmatchningar (vid app-öppning) ---------- */
 
@@ -107,6 +149,17 @@ export default function OverlayMount() {
   const t = useTranslations("overlay");
   const { open, item, savedBy, dismiss, notifyVoted, groupCode } = useGroupMatchPolling();
   const pending = usePendingMatchRatings(open);
+  const [qsCode, setQsCode] = useState<string | null>(null);
+
+  const onMatchClose = () => {
+    const c = groupCode;
+    dismiss();
+    if (c) {
+      void shouldPromptSaveQuickStart(c).then((ok) => {
+        if (ok) setQsCode(c);
+      });
+    }
+  };
 
   // Sticky-minne: om vi får ett item när overlayn inte hunnit mounta,
   // behåll det så att vi kan visa direkt när allt är redo.
@@ -128,7 +181,7 @@ export default function OverlayMount() {
   return (
     <>
       <SignupNudge />
-      <MatchOverlay open={open} item={shownItem} savedBy={savedBy} onClose={dismiss} code={groupCode} />
+      <MatchOverlay open={open} item={shownItem} savedBy={savedBy} onClose={onMatchClose} code={groupCode} />
       <RatingModal
         open={pending.item !== null}
         item={pending.item}
@@ -138,6 +191,9 @@ export default function OverlayMount() {
         onRate={pending.rate}
         onSkip={pending.skip}
       />
+      {qsCode !== null ? (
+        <SaveQuickStartSheet open code={qsCode} via="auto" onClose={() => setQsCode(null)} />
+      ) : null}
     </>
   );
 }

@@ -22,12 +22,15 @@ import {
 import { isValidSwipeMediaFilter } from "@/lib/swipeMediaFilter";
 import { getGroupCapacity, PREMIUM_GROUP_MAX_MEMBERS } from "@/lib/groupLimits";
 import { apiMsg } from "@/lib/apiMessages";
+import { getGroupName } from "@/lib/groupPresets";
 
 type Ok = {
   ok: true;
   code: string;
   isCreator: boolean;
   settings: GroupSettings;
+  /** Gruppens namn (från en snabbstart) eller null. Bara GET returnerar det. */
+  name?: string | null;
   /** Aktuellt antal medlemmar — styr slaidern för anpassad matchtröskel i UI:t. */
   memberCount: number;
   /** Vad matchtröskeln (antal personer) faktiskt blir just nu om ingen anpassad är satt. */
@@ -75,7 +78,7 @@ export async function GET(req: NextRequest) {
   const code = (new URL(req.url).searchParams.get("code") || "").toUpperCase();
   if (!code) return bad(await apiMsg("invalidRequest"));
 
-  const [group, memberCount] = await Promise.all([
+  const [group, memberCount, name] = await Promise.all([
     prisma.group.findUnique({
       where: { code },
       select: {
@@ -92,6 +95,7 @@ export async function GET(req: NextRequest) {
       },
     }),
     prisma.groupMember.count({ where: { groupCode: code } }),
+    getGroupName(code),
   ]);
   if (!group) return bad(await apiMsg("groupNotFound"), 404);
   if (group.members.length === 0) return bad(await apiMsg("notGroupMember"), 403);
@@ -103,6 +107,7 @@ export async function GET(req: NextRequest) {
     code: group.code,
     isCreator: group.createdBy === uid,
     settings: toSettingsDto(group),
+    name,
     memberCount,
     defaults: { matchNeed: groupMatchNeed(memberCount, null) },
     capacity: {

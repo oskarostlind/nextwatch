@@ -8,6 +8,7 @@
 
 import { readGroupCodeFromCookie } from "@/lib/swipeDeck";
 import { clearPersistedGroupDeck } from "@/lib/swipeDeckStore";
+import type { InviteGroupInfo } from "@/lib/groupPresetTypes";
 
 export type SocialUser = {
   id: string;
@@ -26,6 +27,13 @@ export type GroupInviteItem = {
   status: "pending" | "accepted" | "declined" | "cancelled";
   createdAt: string;
   from: SocialUser;
+  /**
+   * Snabbstart (docs/snabbstart.md): när inbjudan går ut. Valfritt — äldre
+   * server-svar saknar fältet, och då visas ingen nedräkning.
+   */
+  expiresAt?: string | null;
+  /** Gruppens namn/inställningar/övriga inbjudna. Valfritt (äldre server-svar). */
+  group?: InviteGroupInfo | null;
 };
 
 export type GroupMemberItem = SocialUser;
@@ -39,6 +47,12 @@ export type SocialState = {
   /** Medlemmar i aktiv grupp (nw_group-cookien), tom lista annars. */
   members: GroupMemberItem[];
   groupCode: string | null;
+  /**
+   * Namnet på den aktiva gruppen (startad från en snabbstart), annars null.
+   * Kommer från GET /api/group/members `name` — saknas fältet (äldre server)
+   * blir det null och UI:t visar koden som förut.
+   */
+  groupName: string | null;
   friendsReady: boolean;
   invitesReady: boolean;
   membersReady: boolean;
@@ -54,6 +68,7 @@ let state: SocialState = {
   invitesOutgoing: [],
   members: [],
   groupCode: null,
+  groupName: null,
   friendsReady: false,
   invitesReady: false,
   membersReady: false,
@@ -117,7 +132,15 @@ type InviteListResp = {
 
 type MembersResp = {
   ok?: boolean;
-  members?: { id?: string; userId?: string; username?: string | null; displayName?: string | null }[];
+  /** Snabbstart: gruppens namn (valfritt, null för grupper utan namn). */
+  name?: string | null;
+  members?: {
+    id?: string;
+    userId?: string;
+    username?: string | null;
+    displayName?: string | null;
+    avatarId?: string | null;
+  }[];
 };
 
 function parseFriendRow(row: FriendRowData): SocialUser {
@@ -169,7 +192,7 @@ async function fetchMembers(): Promise<void> {
   const code = readGroupCodeFromCookie();
   if (!code) {
     if (state.groupCode !== null || state.members.length > 0) {
-      setState({ groupCode: null, members: [], membersReady: true });
+      setState({ groupCode: null, groupName: null, members: [], membersReady: true });
     } else if (!state.membersReady) {
       setState({ membersReady: true });
     }
@@ -187,7 +210,7 @@ async function fetchMembers(): Promise<void> {
       // den byggdes för en grupp vi inte längre tillhör.
       clearPersistedGroupDeck(code);
       if (state.groupCode !== null || state.members.length > 0) {
-        setState({ groupCode: null, members: [], membersReady: true });
+        setState({ groupCode: null, groupName: null, members: [], membersReady: true });
       } else if (!state.membersReady) {
         setState({ membersReady: true });
       }
@@ -198,10 +221,12 @@ async function fetchMembers(): Promise<void> {
     if (!j?.ok || !Array.isArray(j.members)) return;
     setState({
       groupCode: code,
+      groupName: typeof j.name === "string" && j.name.trim() ? j.name : null,
       members: j.members.map((m) => ({
         id: String(m.id ?? m.userId ?? ""),
         username: m.username ?? null,
         displayName: m.displayName ?? null,
+        avatarId: m.avatarId ?? null,
       })),
       membersReady: true,
     });

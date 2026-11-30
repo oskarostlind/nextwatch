@@ -123,6 +123,20 @@ export const FUNNEL_GROUPS: FunnelGroup[] = [
     ],
   },
   {
+    title: "Grupp",
+    hint: "Bara nya enheter (≤ 14 dagar spårning). Nyckelmått: andel som når första gruppmatch inom 7 dagar — se rutan överst. Varje steg en gång per enhet; props.via visar hur.",
+    steps: [
+      { name: "group_created", label: "Skapade en grupp (props.via = group_tab/quickstart/first_session/invite_link)" },
+      { name: "group_joined", label: "Gick med i en grupp (props.via = code/invite/link/quickstart)" },
+      { name: "group_match_first", label: "Såg sin första gruppmatch (alla vägar)" },
+      { name: "entry", label: "Första ingången (props.via = push/link/icon/web)" },
+      { name: "entry_push", label: "…kom någon gång in via en push", indent: true },
+      { name: "entry_link", label: "…kom någon gång in via en inbjudningslänk", indent: true },
+      { name: "entry_icon", label: "…kom någon gång in via appikonen", indent: true },
+      { name: "entry_web", label: "…kom någon gång in via webbläsaren", indent: true },
+    ],
+  },
+  {
     title: "Resten av appen",
     steps: [
       { name: "view:watchlist", label: "Öppnade bevakningslistan" },

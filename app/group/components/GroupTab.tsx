@@ -1,5 +1,6 @@
 "use client";
 
+import { funnel } from "@/lib/funnel";
 import { useState, useEffect, useCallback, useRef, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
@@ -492,6 +493,7 @@ export default function GroupTab({ initialCode, initialMembers, initialMeUserId 
       (data) => { 
         const newCode = data.code || data.group?.code;
         if (newCode) {
+          funnel("group_created", { via: "group_tab" });
           setCode(newCode);
           // nw_group-cookien sattes av servern — store:n plockar upp nya gruppen
           // (färsk hämtning: en pågående poll startade med den gamla cookien).
@@ -510,6 +512,7 @@ export default function GroupTab({ initialCode, initialMembers, initialMeUserId 
       (data) => { 
         const newCode = data.code || data.group?.code;
         if (newCode) {
+          funnel("group_joined", { via: "code" });
           setJoinOpen(false);
           setCode(newCode);
           void refreshSocialFresh();

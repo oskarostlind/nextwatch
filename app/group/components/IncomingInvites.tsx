@@ -77,6 +77,7 @@ export default function IncomingInvites() {
         pending: [],
         saved: null,
       });
+      funnel("group_joined", { via: inv.group?.name ? "quickstart" : "invite" });
       if (inv.group?.name) funnel("qs_invite_joined", { others: inv.group.others?.length ?? 0 });
       // Färsk hämtning: en pågående poll startade med den gamla nw_group-cookien.
       void refreshSocialFresh();

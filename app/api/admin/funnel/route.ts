@@ -48,7 +48,39 @@ export async function GET(req: NextRequest) {
     )
   `;
 
-  const [totals, steps, exitSteps, exitScreens, exitStats] = await Promise.all([
+  // Nyckelmått: andel nya enheter som når FÖRSTA gruppmatch inom 7 dagar efter
+  // first_open, per veckokohort (de senaste 12 veckorna, oberoende av ?days).
+  // Begränsad: first_open via idx(name, created_at) + PK-uppslag per enhet.
+  // `matured` = enheter vars 7-dagarsfönster hunnit gå ut — en pågående vecka
+  // underskattar annars andelen, så UI:t visar båda.
+  const matchCohorts = prisma.$queryRaw<{ wk: Date; devices: bigint; reached: bigint; matured: bigint; reached_matured: bigint }[]>`
+    SELECT date_trunc('week', f.created_at) AS wk,
+           count(*) AS devices,
+           count(m.device_id) FILTER (WHERE m.created_at <= f.created_at + interval '7 days') AS reached,
+           count(*) FILTER (WHERE f.created_at + interval '7 days' <= (now() AT TIME ZONE 'UTC')) AS matured,
+           count(m.device_id) FILTER (
+             WHERE m.created_at <= f.created_at + interval '7 days'
+               AND f.created_at + interval '7 days' <= (now() AT TIME ZONE 'UTC')
+           ) AS reached_matured
+    FROM funnel_events f
+    LEFT JOIN funnel_events m ON m.device_id = f.device_id AND m.name = 'group_match_first'
+    WHERE f.name = 'first_open'
+      AND f.created_at >= (now() AT TIME ZONE 'UTC') - make_interval(days => 84)
+      ${platform === "all" ? Prisma.empty : Prisma.sql`AND f.platform = ${platform}`}
+    GROUP BY 1 ORDER BY 1
+    LIMIT 14
+  `;
+
+  // Hur kom de in / hur gick de med: fördelning av props.via för kohorten.
+  const viaQuery = prisma.$queryRaw<{ name: string; via: string | null; n: bigint }[]>`
+    ${cohort}
+    SELECT e.name, e.props->>'via' AS via, count(*) AS n
+    FROM funnel_events e JOIN c USING (device_id)
+    WHERE e.name IN ('entry', 'group_created', 'group_joined')
+    GROUP BY 1, 2 ORDER BY 1, 3 DESC LIMIT 30
+  `;
+
+  const [totals, steps, exitSteps, exitScreens, exitStats, matchRows, viaRows] = await Promise.all([
     prisma.$queryRaw<{ n: bigint; ios: bigint; web: bigint }[]>`
       ${cohort}
       SELECT count(*) AS n,
@@ -92,6 +124,8 @@ export async function GET(req: NextRequest) {
       FROM funnel_events x JOIN c USING (device_id)
       WHERE x.name = 'first_exit'
     `,
+    matchCohorts,
+    viaQuery,
   ]);
 
   const t = totals[0];
@@ -104,6 +138,14 @@ export async function GET(req: NextRequest) {
     cohort: Number(t?.n ?? 0),
     ios: Number(t?.ios ?? 0),
     web: Number(t?.web ?? 0),
+    matchWithin7d: matchRows.map((r) => ({
+      week: r.wk.toISOString().slice(0, 10),
+      devices: Number(r.devices),
+      reached: Number(r.reached),
+      matured: Number(r.matured),
+      reachedMatured: Number(r.reached_matured),
+    })),
+    via: viaRows.map((r) => ({ name: r.name, via: r.via, n: Number(r.n) })),
     steps: steps.map((r) => ({
       name: r.name,
       n: Number(r.n),

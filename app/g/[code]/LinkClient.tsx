@@ -63,6 +63,8 @@ export default function LinkClient({ code, hostName, hostLikes, installCampaign 
         setState("error");
         return;
       }
+      // Tratten: gick med via länken (joined=false = redan medlem, räknas inte igen).
+      if (j.joined) funnel("group_joined", { via: "link" });
       // Social-store:n (GroupBar, matchlistor) ska se den nya gruppen direkt.
       void refreshSocial();
       // Alltid en FÄRSK första sida via länken: en sparad lek ur localStorage

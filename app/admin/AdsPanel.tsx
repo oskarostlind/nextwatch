@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { DailyChart } from "./charts";
+import AdsDiagnostics from "./AdsDiagnostics";
 
 type Totals = { earnings: number; impressions: number; clicks: number; adRequests: number; matchedRequests: number };
 type Stats = {
@@ -163,6 +164,7 @@ export default function AdsPanel() {
           </div>
         </div>
       )}
+      <AdsDiagnostics />
     </>
   );
 }

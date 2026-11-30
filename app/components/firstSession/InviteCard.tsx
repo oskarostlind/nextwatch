@@ -66,10 +66,12 @@ export default function InviteCard({ fs }: { fs: FsState }) {
     try {
       const res = await fetch("/api/group/share", { method: "POST", cache: "no-store" });
       const j = (await res.json().catch(() => null)) as
-        | { ok: true; code: string; url: string; seeded: number }
+        | { ok: true; code: string; url: string; seeded: number; reused?: boolean }
         | { ok: false; message?: string }
         | null;
       if (!res.ok || !j || !j.ok) throw new Error((j && "message" in j && j.message) || "share_failed");
+      // /api/group/share återanvänder en aktiv grupp — bara en NY grupp är "skapad".
+      if (!j.reused) funnel("group_created", { via: "first_session" });
       setLink({ code: j.code, url: j.url, seeded: j.seeded });
       setPhase("ready");
     } catch {

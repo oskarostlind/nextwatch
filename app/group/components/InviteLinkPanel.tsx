@@ -21,7 +21,7 @@ import { copyText, shareLink, type ShareOutcome } from "@/lib/shareLink";
 const REWARD_PICKS = 5; // = REFERRAL_PICKS i lib/referral.ts (servern avgör)
 const REWARD_VOTES = 10; // = REFERRAL_VOTES i lib/referral.ts
 
-type ShareResp = { ok: true; code: string; url: string; seeded: number } | { ok: false; message?: string };
+type ShareResp = { ok: true; code: string; url: string; seeded: number; reused?: boolean } | { ok: false; message?: string };
 
 export default function InviteLinkPanel({
   variant = "card",
@@ -41,6 +41,7 @@ export default function InviteLinkPanel({
       const res = await fetch("/api/group/share", { method: "POST", cache: "no-store" });
       const j = (await res.json().catch(() => null)) as ShareResp | null;
       if (!res.ok || !j || !j.ok) throw new Error("share_failed");
+      if (!j.reused) funnel("group_created", { via: "invite_link" });
       onGroupReady?.(j.code);
       const out: ShareOutcome =
         mode === "copy"

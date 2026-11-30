@@ -34,6 +34,7 @@ import { isNativeAndroid, isNativeStoreApp } from "@/lib/premiumPurchase";
 import { adEveryFromEnv } from "@/lib/ads";
 import { funnel } from "@/lib/funnel";
 import { claimPickReward } from "@/lib/aiPick/client";
+import { adDiag } from "@/lib/adDiag";
 
 const TEST_IDS = {
   interstitial: "ca-app-pub-3940256099942544/4411468910",
@@ -293,6 +294,17 @@ async function initSdkAndConsent(): Promise<boolean> {
       const { AdMob } = await plugin();
       await AdMob.initialize();
 
+      // Diagnostik (lib/adDiag.ts): samtyckesläget loggas EN gång per SDK-start.
+      // Ändrar inget beteende — bara värden som redan läses nedan.
+      const diag: {
+        consentStatus?: string;
+        formAvailable?: boolean;
+        formShown?: boolean;
+        canRequestAds?: boolean;
+        privacyOptions?: string;
+        attStatus?: string;
+      } = {};
+
       // UMP (GDPR): visa formuläret när det krävs. Fel här får aldrig stoppa
       // appen — vi faller tillbaka på npa.
       try {
@@ -303,13 +315,21 @@ async function initSdkAndConsent(): Promise<boolean> {
         // fill rate låg runt 30–40 %.
         const consent = await AdMob.requestConsentInfo();
         privacyOptionsRequired = consent.privacyOptionsRequirementStatus === "REQUIRED";
+        diag.consentStatus = String(consent.status);
+        diag.formAvailable = consent.isConsentFormAvailable;
+        diag.canRequestAds = consent.canRequestAds; // bara loggning — styr inget
+        diag.privacyOptions = String(consent.privacyOptionsRequirementStatus);
+        diag.formShown = false;
         if (consent.isConsentFormAvailable && consent.status === "REQUIRED") {
           funnel("consent_form");
+          diag.formShown = true;
           await AdMob.showConsentForm();
           funnel("consent_done");
         }
       } catch {
         npa = true;
+        diag.consentStatus ??= "ERROR";
+        diag.privacyOptions ??= "ERROR";
       }
 
       // ATT: fråga en gång; allt annat än "authorized" → icke-personaliserat.
@@ -322,10 +342,13 @@ async function initSdkAndConsent(): Promise<boolean> {
           funnel(att.status === "authorized" ? "att_allowed" : "att_denied");
         }
         npa = att.status !== "authorized";
+        diag.attStatus = att.status;
       } catch {
         npa = true;
+        diag.attStatus = "error";
       }
 
+      adDiag("consent", { ...diag, npa });
       sdkReady = true;
       return true;
     } catch {
@@ -437,7 +460,9 @@ async function doPrepareInterstitial(): Promise<void> {
     await AdMob.prepareInterstitial({ adId: adId("interstitial"), npa });
     interstitialReady = true;
     interstitialPreparedAt = Date.now();
+    adDiag("load_ok", { format: "interstitial", npa });
   } catch (err) {
+    adDiag("load_fail", { format: "interstitial", npa, error: err });
     // Tyst för användaren, men ALDRIG tyst i konsolen: det här är enda stället
     // man ser skillnad på "no fill" (nytt konto/opublicerad app — går över av
     // sig själv) och ett ogiltigt annonsenhets-id (t.ex. att AdMob-appens
@@ -494,6 +519,7 @@ export function registerSwipeForAds(): void {
       const { AdMob } = await plugin();
       await ensureDismissListener();
       await AdMob.showInterstitial();
+      adDiag("show_ok", { format: "interstitial", npa });
       funnel("ad_interstitial");
       setSwipesSinceAd(0);
       lastInterstitialAt = Date.now();
@@ -502,6 +528,7 @@ export function registerSwipeForAds(): void {
       // Ingen direkt omladdning — nästa förladdas vid swipe ~10 (shouldPreload).
     } catch (err) {
       interstitialReady = false;
+      adDiag("show_fail", { format: "interstitial", npa, error: err });
       console.warn("[admob] showInterstitial misslyckades", err);
       adDebug(`AdMob show misslyckades\n${err instanceof Error ? err.message : String(err)}`);
       retryLater();
@@ -540,6 +567,8 @@ async function showRewardedVideo(opts: { allowPremium?: boolean } = {}): Promise
   try {
     const { AdMob, RewardAdPluginEvents } = await plugin();
 
+    // Så FailedToShow-eventet och ett avvisat showRewardVideoAd() inte loggas dubbelt.
+    let showFailLogged = false;
     const rewarded = new Promise<boolean>((resolve) => {
       let settled = false;
       const done = (v: boolean) => {
@@ -550,11 +579,27 @@ async function showRewardedVideo(opts: { allowPremium?: boolean } = {}): Promise
       };
       void AdMob.addListener(RewardAdPluginEvents.Rewarded, () => done(true));
       void AdMob.addListener(RewardAdPluginEvents.Dismissed, () => done(false));
-      void AdMob.addListener(RewardAdPluginEvents.FailedToShow, () => done(false));
+      void AdMob.addListener(RewardAdPluginEvents.FailedToShow, (e) => {
+        if (!showFailLogged) adDiag("show_fail", { format: "rewarded", npa, error: e });
+        showFailLogged = true;
+        done(false);
+      });
     });
 
-    await AdMob.prepareRewardVideoAd({ adId: adId("rewarded"), npa });
-    await AdMob.showRewardVideoAd();
+    // Diagnostik: vilket steg som föll avgör om det är en laddnings- eller visningsfel.
+    let stage: "load" | "show" = "load";
+    try {
+      await AdMob.prepareRewardVideoAd({ adId: adId("rewarded"), npa });
+      adDiag("load_ok", { format: "rewarded", npa });
+      stage = "show";
+      await AdMob.showRewardVideoAd();
+      adDiag("show_ok", { format: "rewarded", npa });
+    } catch (err) {
+      if (stage === "load") adDiag("load_fail", { format: "rewarded", npa, error: err });
+      else if (!showFailLogged) adDiag("show_fail", { format: "rewarded", npa, error: err });
+      showFailLogged = true;
+      throw err;
+    }
 
     return await rewarded;
   } catch {

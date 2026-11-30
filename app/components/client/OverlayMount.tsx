@@ -11,6 +11,7 @@ import { useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
 import { getSocialSnapshot } from "../../../lib/socialStore";
 import { getAccountStatus } from "../../../lib/accountStatus";
+import { funnel } from "../../../lib/funnel";
 import type { GroupPendingResp } from "../../../lib/groupPresetTypes";
 
 /* ---------- Snabbstart: "Spara gänget?" efter en match ---------- */
@@ -151,9 +152,23 @@ export default function OverlayMount() {
   const pending = usePendingMatchRatings(open);
   const [qsCode, setQsCode] = useState<string | null>(null);
 
+  // Tratten: första gruppmatchen enheten NÅGONSIN ser, oavsett väg (egen röst,
+  // pollning, push, länk). funnel() skickar steget en gång per enhet. Nyckelmåttet
+  // "nya enheter som når första gruppmatch inom 7 dagar" (/admin → Tratt).
+  useEffect(() => {
+    if (open && item) funnel("group_match_first", { surface: location.pathname.startsWith("/g/") ? "link" : "app" });
+  }, [open, item]);
+
   const onMatchClose = () => {
     const c = groupCode;
     dismiss();
+    // Matchvyn är kvitterad/stängd. /g/<kod> lyssnar (app/g/[code]/LinkClient) för
+    // att först DÅ visa "skaffa appen" — aldrig ovanpå matchen.
+    try {
+      window.dispatchEvent(new CustomEvent("nw:group-match-closed", { detail: { code: c } }));
+    } catch {
+      /* SSR/edge — irrelevant */
+    }
     if (c) {
       void shouldPromptSaveQuickStart(c).then((ok) => {
         if (ok) setQsCode(c);

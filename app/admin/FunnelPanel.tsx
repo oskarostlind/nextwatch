@@ -13,6 +13,9 @@ export type FunnelData = {
   ios?: number;
   web?: number;
   steps: { name: string; n: number; medSec: number | null; medMs: number | null }[];
+  /** Veckokohorter: enheter vars first_open föll i veckan, och hur många som nådde group_match_first inom 7 d. */
+  matchWithin7d?: { week: string; devices: number; reached: number; matured: number; reachedMatured: number }[];
+  via?: { name: string; via: string | null; n: number }[];
   exits: {
     byStep: { step: string | null; n: number }[];
     byScreen: { at: string | null; n: number }[];
@@ -21,6 +24,92 @@ export type FunnelData = {
 };
 
 const DAY_OPTS = [1, 7, 30] as const;
+
+const VIA_LABEL: Record<string, string> = {
+  push: "push",
+  link: "inbjudningslänk",
+  icon: "appikonen",
+  web: "webbläsaren",
+  group_tab: "Grupp-fliken",
+  quickstart: "snabbstart",
+  first_session: "kortet i första sessionen",
+  invite_link: "bjud in-länken",
+  code: "kod",
+  invite: "inbjudan",
+};
+
+function weekLabel(iso: string): string {
+  const d = new Date(`${iso}T12:00:00`);
+  return `v. ${d.toLocaleDateString("sv-SE", { day: "numeric", month: "short" })}`;
+}
+
+/** Nyckelmåttet: andel nya enheter som når första gruppmatch inom 7 dagar, per veckokohort. */
+function MatchRate({ weeks }: { weeks: NonNullable<FunnelData["matchWithin7d"]> }) {
+  const shown = weeks.slice(-8);
+  const total = shown.reduce((a, w) => a + w.devices, 0);
+  const rows = shown
+    .map((w) => ({ ...w, pct: w.devices ? Math.round((w.reached / w.devices) * 100) : 0, open: w.matured < w.devices }))
+    .reverse();
+  return (
+    <div className="mt-4 overflow-hidden rounded-2xl border border-cyan-400/25 bg-cyan-400/[0.04]">
+      <div className="border-b border-white/10 px-3.5 py-2.5">
+        <h2 className="text-sm font-bold text-white">Når första gruppmatch inom 7 dagar</h2>
+        <p className="mt-0.5 text-[11px] leading-snug text-white/45">
+          Andel av veckans nya enheter som sett en gruppmatch inom 7 dagar efter första öppningen (group_match_first ÷ first_open).
+          Pågående veckor underskattar — enheterna har inte hunnit få sina 7 dagar.
+        </p>
+      </div>
+      {total === 0 ? (
+        <p className="px-3.5 py-4 text-sm text-white/45">Inga nya enheter de senaste veckorna än.</p>
+      ) : (
+        <div className="divide-y divide-white/5">
+          {rows.map((w) => (
+            <div key={w.week} className="px-3.5 py-2">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-[13px] text-white/85">
+                  {weekLabel(w.week)}
+                  {w.open && <span className="ml-1.5 text-[11px] text-amber-300/80">pågår</span>}
+                </span>
+                <span className="shrink-0 tabular-nums">
+                  <span className="text-sm font-semibold text-cyan-300">{w.pct} %</span>
+                  <span className="ml-1.5 text-[11px] text-white/40">
+                    {w.reached} av {w.devices}
+                  </span>
+                </span>
+              </div>
+              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
+                <div className="h-full rounded-full bg-cyan-400/70" style={{ width: `${w.pct}%` }} />
+              </div>
+              {w.open && w.matured > 0 && (
+                <div className="mt-0.5 text-[11px] text-white/35">
+                  Bland de {w.matured} som hunnit 7 dagar: {Math.round((w.reachedMatured / w.matured) * 100)} %
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Fördelning av props.via för ett steg i kohorten, som en rad text. */
+function ViaLine({ title, name, via }: { title: string; name: string; via: NonNullable<FunnelData["via"]> }) {
+  const rows = via.filter((v) => v.name === name);
+  if (rows.length === 0) return null;
+  return (
+    <div className="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2">
+      <div className="text-[11px] font-semibold uppercase tracking-wide text-white/40">{title}</div>
+      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[13px] text-white/80">
+        {rows.map((r) => (
+          <span key={r.via ?? "none"} className="tabular-nums">
+            {VIA_LABEL[r.via ?? ""] ?? r.via ?? "okänt"} <span className="text-white/45">{r.n}</span>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function fmtSec(s: number | null): string {
   if (s === null) return "";
@@ -154,6 +243,16 @@ export default function FunnelPanel({
               <div className="text-[11px] text-white/40">{fs ? `${fs.zeroSwipes} av ${fs.n} i första sessionen` : ""}</div>
             </div>
           </div>
+
+          {/* ══ Nyckelmått: första gruppmatch ══ */}
+          {data.matchWithin7d && <MatchRate weeks={data.matchWithin7d} />}
+          {data.via && data.via.length > 0 && (
+            <div className="mt-3 grid gap-2 sm:grid-cols-3">
+              <ViaLine title="Första ingång" name="entry" via={data.via} />
+              <ViaLine title="Skapade grupp via" name="group_created" via={data.via} />
+              <ViaLine title="Gick med via" name="group_joined" via={data.via} />
+            </div>
+          )}
 
           {/* ══ Var lämnade de? ══ */}
           {data.exits && exitTotal > 0 && (

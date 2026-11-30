@@ -38,6 +38,7 @@ import {
   lastStep,
   resumeExitTracking,
 } from "@/lib/funnel";
+import { detectEntry } from "@/lib/funnelEntry";
 
 /** /group/swipe → group/swipe, /title/123 → title. Siffror och koder bort. */
 function section(path: string): string {
@@ -71,6 +72,12 @@ export default function FunnelTracker() {
   useEffect(() => {
     if (isAdmin) return;
     checkReturn();
+  }, [isAdmin]);
+
+  // HUR kom enheten in (push/länk/ikon/webb) — en gång per session, se lib/funnelEntry.ts.
+  useEffect(() => {
+    if (isAdmin) return;
+    return detectEntry();
   }, [isAdmin]);
 
   useEffect(() => {

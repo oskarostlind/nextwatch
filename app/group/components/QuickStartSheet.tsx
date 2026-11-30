@@ -116,6 +116,7 @@ export default function QuickStartSheet({
     setBusy(false);
     if (r.body && r.body.ok) {
       const invited = Array.isArray(r.body.invited) ? r.body.invited : [];
+      funnel("group_created", { via: "quickstart" });
       funnel("qs_started", { invited: invited.length, unreachable: invited.filter((i) => !i.pushed).length });
       onStarted(r.body);
       return;

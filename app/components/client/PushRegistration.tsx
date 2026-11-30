@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import { useTranslations } from "next-intl";
 import { funnel } from "@/lib/funnel";
+import { recordEntryPush } from "@/lib/funnelEntry";
 import {
   LIKED_EVENT,
   PUSH_ASK_AFTER_LIKES,
@@ -223,6 +224,7 @@ export default function PushRegistration() {
             // eller fördröja navigeringen — keepalive låter anropet överleva att
             // sidan byts ut direkt efter.
             reportPushOpened(data?.pid, action.actionId);
+            recordEntryPush(); // tratten: ingång via push (lib/funnelEntry.ts)
             if (type === "daily_rec" || type === "weekly_picks" || type === "watchlist_nudge" || type === "release") {
               // Titelpush: öppna swipen med titeln överst (se pick-hanteringen i
               // app/swipe/page_client.tsx). Saknas id/typ går vi bara till /swipe.

@@ -175,6 +175,12 @@ Samma WebView-skal som iOS (`server.url` → www.nextwatch.se), projekt i `andro
 - **Env:** `GOOGLE_SERVICE_ACCOUNT_JSON` (delas av FCM + Play API), `GOOGLE_PLAY_SUB_MONTHLY`, `GOOGLE_PLAY_BASE_PLAN_MONTHLY`, valfria `GOOGLE_PLAY_PACKAGE_NAME`, `FCM_PROJECT_ID`.
 - **Bygg:** `cd android && ./gradlew bundleRelease -PnwVersionCode=<N>` (öka N varje uppladdning). Uppladdningsnyckeln ligger gitignorerad i `android/signing/` (se README där). `public/.well-known/assetlinks.json` ska få Play-appsigneringens SHA-256 tillagd.
 
+### Annonsdiagnostik (sedan 2026-11-30)
+Fill rate var 3 % utan att vi kunde se varför. Bara loggning — **ändrar ingen annonsfrekvens, inget samtycke, inget `AD_*`-beteende**.
+- **Klient:** `lib/adDiag.ts` (`adDiag(event, data)`, fire-and-forget, dygnstak per händelsetyp i localStorage `nw_ad_diag`, bara native-appar) anropas från `lib/admobAds.ts`: `load_ok`/`load_fail`, `show_ok`/`show_fail` (interstitial + rewarded) och en `consent`-rad per SDK-start (UMP-status, `isConsentFormAvailable`, `canRequestAds`, `privacyOptionsRequirementStatus`, ATT).
+- **Server:** `POST /api/ads/event` (`nw_uid`, vitlistad zod-schema, 20/min, alltid 204) → tabellen `ad_events` (**rå SQL, ingen Prisma-modell**: `prisma/sql/2026-11-30_ad_events.sql`; `ensureAdEventsSchema()` i `lib/adEventsDb.ts` skapar den idempotent vid första anropet; kaskad från `users`; städas efter 90 d av `/api/cron/cleanup`).
+- **/admin → Annonser → Annonsdiagnostik** (`app/admin/AdsDiagnostics.tsx`): AdMob-uppdelning 30 d per app/plattform, land (topp 8) och annonsenhet + fill rate per dag (`/api/admin/ads/breakdown`, `getAdmobBreakdown` i `lib/admobReport.ts`, samma 1 h-cache/fail-soft) och appens egna utfall 7/30 d (`/api/admin/ads/events`).
+
 ### E-post (Resend — sedan 2026-10-10)
 All e-post går genom **`lib/email.ts`** via Resends REST-API (fetch, inget SDK). Strato SMTP/nodemailer används inte längre — lägg aldrig till en egen transport i en route igen (det fanns fyra kopior innan).
 - **Utskick:** `sendVerificationEmail`, `sendPasswordResetEmail`, `sendPremiumWelcomeEmail` (Stripe-webhook + `apple/iap/verify`, idempotent per köp, bara när användaren inte redan var premium), `sendReportMail`. Allt renderas med `renderEmail()` → html + textversion, på mottagarens språk (`email.*` i `messages/*.json`). `sendEmail` kastar aldrig.

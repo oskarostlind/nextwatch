@@ -12,6 +12,7 @@ export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { pruneAdEvents } from "@/lib/adEventsDb";
 
 /**
  * En grupp anses död efter ett dygn utan aktivitet. Grupperna är avsedda att
@@ -101,6 +102,9 @@ export async function GET(req: Request) {
     if (orphanInvites > 0) {
       console.log(`[cron/cleanup] rensade ${orphanInvites} föräldralösa inbjudningar.`);
     }
+
+    // Annonsdiagnostik (ad_events) sparas 90 dagar. Fail-soft: kastar aldrig.
+    await pruneAdEvents(90);
 
     const verifications = await prisma.verification.deleteMany({
       where: { expiresAt: { lt: verificationCutoff } },

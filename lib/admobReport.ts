@@ -54,6 +54,28 @@ export type AdmobEarnings = {
   fetchedAt: string;
 };
 
+/** En rad i en uppdelning (app/plattform, land, annonsenhet) för diagnostik av fill rate. */
+export type AdmobBreakdownRow = AdmobTotals & {
+  key: string;
+  label: string;
+  /** Extra rad under etiketten (plattform, app-namn). */
+  sub?: string;
+  /** matchade / förfrågningar */
+  fillRate: number;
+  /** visningar / matchade — låg = annonsen laddades men visades aldrig. */
+  showRate: number;
+};
+
+export type AdmobBreakdown = {
+  days: number;
+  currency: string;
+  timeZone: string;
+  fetchedAt: string;
+  perApp: AdmobBreakdownRow[];
+  perCountry: AdmobBreakdownRow[];
+  perAdUnit: AdmobBreakdownRow[];
+};
+
 type RawRow = AdmobTotals & { day: string; format: string };
 type RawReport = { rows: RawRow[]; currency: string; fetchedAt: string; today: string; timeZone: string };
 
@@ -106,17 +128,16 @@ const iso = (a: ApiDate) => `${a.year}-${String(a.month).padStart(2, "0")}-${Str
 const METRICS = ["ESTIMATED_EARNINGS", "IMPRESSIONS", "CLICKS", "AD_REQUESTS", "MATCHED_REQUESTS"] as const;
 
 type MetricValue = { microsValue?: string; integerValue?: string; doubleValue?: number };
-type Chunk = {
-  header?: { localizationSettings?: { currencyCode?: string }; dateRange?: { endDate?: ApiDate } };
-  row?: {
-    dimensionValues?: { DATE?: { value?: string }; FORMAT?: { value?: string } };
-    metricValues?: Partial<Record<(typeof METRICS)[number], MetricValue>>;
-  };
-};
-
 const num = (v?: MetricValue) => (v?.microsValue ? Number(v.microsValue) / 1e6 : v?.integerValue ? Number(v.integerValue) : v?.doubleValue ?? 0);
 
-async function fetchFromApi(): Promise<RawReport> {
+type DimValue = { value?: string; displayLabel?: string };
+type GenChunk = {
+  header?: { localizationSettings?: { currencyCode?: string } };
+  row?: { dimensionValues?: Record<string, DimValue>; metricValues?: Partial<Record<(typeof METRICS)[number], MetricValue>> };
+};
+
+/** Token + kontots tidszon + datumfönster som slutar "idag" i AdMobs tidszon. */
+async function reportContext(days: number) {
   const token = await getAccessToken();
   const pub = env("ADMOB_PUBLISHER_ID")!;
   const auth = { Authorization: `Bearer ${token}` };
@@ -133,15 +154,21 @@ async function fetchFromApi(): Promise<RawReport> {
 
   const now = new Date();
   const end = partsInTz(now, tz);
-  const start = partsInTz(new Date(now.getTime() - (MAX_DAYS - 1) * 86_400_000), tz);
+  const start = partsInTz(new Date(now.getTime() - (days - 1) * 86_400_000), tz);
+  return { auth, pub, tz, now, end, start };
+}
 
-  const res = await fetch(`https://admob.googleapis.com/v1/accounts/${pub}/networkReport:generate`, {
+async function generate(
+  ctx: { auth: Record<string, string>; pub: string; end: ApiDate; start: ApiDate },
+  dimensions: string[],
+): Promise<{ chunks: GenChunk[]; currency: string }> {
+  const res = await fetch(`https://admob.googleapis.com/v1/accounts/${ctx.pub}/networkReport:generate`, {
     method: "POST",
-    headers: { ...auth, "Content-Type": "application/json" },
+    headers: { ...ctx.auth, "Content-Type": "application/json" },
     body: JSON.stringify({
       reportSpec: {
-        dateRange: { startDate: start, endDate: end },
-        dimensions: ["DATE", "FORMAT"],
+        dateRange: { startDate: ctx.start, endDate: ctx.end },
+        dimensions,
         metrics: METRICS,
         localizationSettings: { currencyCode: "SEK" },
       },
@@ -149,28 +176,40 @@ async function fetchFromApi(): Promise<RawReport> {
     cache: "no-store",
   });
   if (!res.ok) throw new Error(`AdMob report ${res.status}: ${(await res.text()).slice(0, 300)}`);
-
-  const chunks = (await res.json()) as Chunk[];
+  const chunks = (await res.json()) as GenChunk[];
   let currency = "SEK";
-  const rows: RawRow[] = [];
   for (const c of chunks) {
     const cur = c.header?.localizationSettings?.currencyCode;
     if (cur) currency = cur;
+  }
+  return { chunks, currency };
+}
+
+function rowTotals(m: Partial<Record<(typeof METRICS)[number], MetricValue>>): AdmobTotals {
+  return {
+    earnings: num(m.ESTIMATED_EARNINGS),
+    impressions: num(m.IMPRESSIONS),
+    clicks: num(m.CLICKS),
+    adRequests: num(m.AD_REQUESTS),
+    matchedRequests: num(m.MATCHED_REQUESTS),
+  };
+}
+
+async function fetchFromApi(): Promise<RawReport> {
+  const ctx = await reportContext(MAX_DAYS);
+  const { chunks, currency } = await generate(ctx, ["DATE", "FORMAT"]);
+  const rows: RawRow[] = [];
+  for (const c of chunks) {
     const r = c.row;
     const d = r?.dimensionValues?.DATE?.value; // "YYYYMMDD"
     if (!r || !d) continue;
-    const m = r.metricValues ?? {};
     rows.push({
       day: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`,
       format: r.dimensionValues?.FORMAT?.value ?? "OTHER",
-      earnings: num(m.ESTIMATED_EARNINGS),
-      impressions: num(m.IMPRESSIONS),
-      clicks: num(m.CLICKS),
-      adRequests: num(m.AD_REQUESTS),
-      matchedRequests: num(m.MATCHED_REQUESTS),
+      ...rowTotals(r.metricValues ?? {}),
     });
   }
-  return { rows, currency, fetchedAt: now.toISOString(), today: iso(end), timeZone: tz };
+  return { rows, currency, fetchedAt: ctx.now.toISOString(), today: iso(ctx.end), timeZone: ctx.tz };
 }
 
 async function getReport(): Promise<RawReport | null> {
@@ -262,4 +301,104 @@ export async function getAdmobEarnings(): Promise<AdmobEarnings | null> {
     currency: s30.currency,
     fetchedAt: s30.fetchedAt,
   };
+}
+
+/* ---------- Diagnostik: uppdelning per app/plattform, land och annonsenhet ---------- */
+// Tre separata rapporter (30 d, utan DATE) så radantalet hålls litet. Egen
+// cache med samma 1 h / stale-1-dygn som huvudrapporten; vid fel returneras
+// null (panelen visar då "ingen data") — kastar aldrig. Fill rate per DAG
+// kommer ur huvudrapportens perDay (ingen extra förfrågan).
+
+const BREAKDOWN_DAYS = 30;
+const COUNTRY_TOP = 8;
+const AD_UNIT_MAX = 12;
+
+let bCache: { data: AdmobBreakdown; at: number } | null = null;
+let bInflight: Promise<AdmobBreakdown | null> | null = null;
+
+function toBreakdownRow(
+  key: string,
+  label: string,
+  sub: string | undefined,
+  m: Partial<Record<(typeof METRICS)[number], MetricValue>>,
+): AdmobBreakdownRow {
+  const t = rowTotals(m);
+  return {
+    key,
+    label,
+    sub,
+    ...t,
+    fillRate: t.adRequests ? t.matchedRequests / t.adRequests : 0,
+    showRate: t.matchedRequests ? t.impressions / t.matchedRequests : 0,
+  };
+}
+
+async function fetchBreakdown(): Promise<AdmobBreakdown> {
+  const ctx = await reportContext(BREAKDOWN_DAYS);
+  // APP + PLATFORM, COUNTRY och AD_UNIT (som själv tar med APP). Parallellt.
+  const [appPlat, country, unit] = await Promise.all([
+    generate(ctx, ["APP", "PLATFORM"]),
+    generate(ctx, ["COUNTRY"]),
+    generate(ctx, ["AD_UNIT"]),
+  ]);
+
+  const perApp: AdmobBreakdownRow[] = [];
+  for (const c of appPlat.chunks) {
+    const d = c.row?.dimensionValues;
+    if (!c.row || !d) continue;
+    const app = d.APP?.displayLabel || d.APP?.value || "?";
+    const plat = d.PLATFORM?.value || "";
+    perApp.push(toBreakdownRow(`${d.APP?.value ?? app}|${plat}`, app, plat || undefined, c.row.metricValues ?? {}));
+  }
+
+  const perCountry: AdmobBreakdownRow[] = [];
+  for (const c of country.chunks) {
+    const d = c.row?.dimensionValues;
+    if (!c.row || !d) continue;
+    const code = d.COUNTRY?.value || "?";
+    perCountry.push(toBreakdownRow(code, d.COUNTRY?.displayLabel || code, undefined, c.row.metricValues ?? {}));
+  }
+
+  const perAdUnit: AdmobBreakdownRow[] = [];
+  for (const c of unit.chunks) {
+    const d = c.row?.dimensionValues;
+    if (!c.row || !d) continue;
+    const id = d.AD_UNIT?.value || "?";
+    perAdUnit.push(
+      toBreakdownRow(id, d.AD_UNIT?.displayLabel || id, d.APP?.displayLabel || undefined, c.row.metricValues ?? {}),
+    );
+  }
+
+  const byReq = (a: AdmobBreakdownRow, b: AdmobBreakdownRow) => b.adRequests - a.adRequests || b.impressions - a.impressions;
+  return {
+    days: BREAKDOWN_DAYS,
+    currency: appPlat.currency,
+    timeZone: ctx.tz,
+    fetchedAt: ctx.now.toISOString(),
+    perApp: perApp.sort(byReq),
+    perCountry: perCountry.sort(byReq).slice(0, COUNTRY_TOP),
+    perAdUnit: perAdUnit.sort(byReq).slice(0, AD_UNIT_MAX),
+  };
+}
+
+/** Uppdelningen för /admin → Annonser. null = ej konfigurerat eller fel utan cache. Kastar aldrig. */
+export async function getAdmobBreakdown(): Promise<AdmobBreakdown | null> {
+  if (!admobConfigured()) return null;
+  const age = bCache ? Date.now() - bCache.at : Infinity;
+  if (bCache && age < CACHE_TTL_MS) return bCache.data;
+  if (!bInflight) {
+    bInflight = fetchBreakdown()
+      .then((data) => {
+        bCache = { data, at: Date.now() };
+        return data;
+      })
+      .catch((e) => {
+        console.warn("[admob] breakdown fetch failed:", e instanceof Error ? e.message : e);
+        return bCache && Date.now() - bCache.at < STALE_MAX_MS ? bCache.data : null;
+      })
+      .finally(() => {
+        bInflight = null;
+      });
+  }
+  return bInflight;
 }

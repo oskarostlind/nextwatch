@@ -102,11 +102,13 @@ async function loadFriendsInitial(me: string | null): Promise<FriendsInitial> {
 
 export default async function GroupPage() {
   const cookieStore = await cookies();
-  // Middleware normaliserar nw_uid till bare-uid:t, men på de requests där den
-  // samtidigt förnyar cookien (var 5:e minut) ser server components det
-  // SIGNERADE värdet "<uid>.<sig>" — Next lägger middlewarens Set-Cookie över
-  // request-cookien. Då matchade "jag" ingen medlem: egna raden fick "Anmäl" i
-  // stället för "Du". verifyUid ger bare-uid:t för ett signerat värde och null
+  // Historik: på requests där middleware myntade eller förnyade nw_uid såg
+  // server components det SIGNERADE värdet "<uid>.<sig>" — Next lägger
+  // middlewarens svarscookies (x-middleware-set-cookie) över request-cookien.
+  // Då matchade "jag" ingen medlem: egna raden fick "Anmäl" i stället för "Du".
+  // Grundorsaken är numera åtgärdad i middleware.ts
+  // (hideSignedUidFromDownstream), så cookien är alltid bare-uid:t här. Kvar som
+  // ofarligt skydd: verifyUid ger bare-uid:t för ett signerat värde och null
   // för ett redan normaliserat, därav fallbacken.
   const rawUid = cookieStore.get("nw_uid")?.value ?? null;
   const me = (await verifyUid(rawUid)) ?? rawUid;

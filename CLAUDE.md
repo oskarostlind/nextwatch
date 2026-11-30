@@ -63,7 +63,7 @@ Spec och beslut: **`docs/snabbstart.md`** (designfacit i `docs/snabbstart-design
 - **API** (kontrakt i `lib/groupPresetTypes.ts`): `group/presets` (GET/POST), `group/presets/[id]` (PATCH/DELETE), `group/presets/[id]/start`, `group/pending`; `invite/list`, `members` och `settings` har fått valfria fält (`expiresAt`, `group`, `name`).
 - Snabbstartens inbjudningar lever **2 h** (`PRESET_INVITE_TTL_MS`), manuella 5 min som förut. Pushen har `type: "group_invite"` med flit (befintliga app-builds och reglaget "Gruppinbjudningar" gäller). Start ger ingen värvningsbelöning.
 - Att spara kräver konto; medlemstaket (3/20) avgör om en snabbstart är låst. UI: `app/group/components/QuickStart*.tsx`, `SaveQuickStartSheet.tsx`, `PendingInviteRows.tsx`, `GroupSettingsForm.tsx` (delas med gruppens kugghjul).
-- `app/group/page.tsx` kör `verifyUid` på `nw_uid`: server components kan se det SIGNERADE värdet på requests där middleware förnyar cookien.
+- `app/group/page.tsx` kör `verifyUid` på `nw_uid` som extra skydd. Grundorsaken (server components såg det SIGNERADE värdet på requests där middleware myntade/förnyade cookien, via `x-middleware-set-cookie`) är åtgärdad i `middleware.ts` (`hideSignedUidFromDownstream`, måste ligga efter alla `res.cookies.set`).
 
 ### TMDB integration
 `lib/tmdb.ts` is the typed helper (genre-name→id maps, `discoverByGenres`, poster URLs). ⚠️ **Token conventions are inconsistent** across the codebase: `lib/tmdb.ts` reads `TMDB_READ_TOKEN`/`TMDB_TOKEN`, while `recs/unified` and `group/match` read `TMDB_V4_TOKEN`/`TMDB_API_KEY`. The env file defines `TMDB_V4_TOKEN` + `TMDB_API_KEY`. When adding TMDB calls, match the convention already used by the route you're editing, and consider normalizing.

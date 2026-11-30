@@ -103,6 +103,11 @@ export async function middleware(req: NextRequest) {
 
   if (signedToSet) {
     res.cookies.set("nw_uid", signedToSet, UID_COOKIE);
+    // Sätt nw_last även vid myntning — annars blir besökarens nästa request(s)
+    // direkt en "förnyelse" av en cookie som just utfärdats.
+    if (!isPrefetch) {
+      res.cookies.set("nw_last", String(Date.now()), { ...UID_COOKIE, httpOnly: true, maxAge: 60 * 5 });
+    }
   } else if (renewValid && rawUid && !isPrefetch) {
     // Samma redan-signerade värde, bara färsk maxAge. UID_COOKIE:s
     // httpOnly:false med flit (samma resonemang som för anonyma, rad 18-20):
@@ -147,7 +152,34 @@ export async function middleware(req: NextRequest) {
     res.cookies.set(ACQ_NEW_FLAG, "1", { path: "/", httpOnly: false, sameSite: "lax", secure: true, maxAge: 60 * 60 * 24 });
   }
 
+  // MÅSTE ligga sist, efter alla res.cookies.set (varje set skriver om headern).
+  hideSignedUidFromDownstream(res, uid);
   return res;
+}
+
+// res.cookies.set skriver, förutom Set-Cookie till webbläsaren, ALLA svarscookies
+// till den interna headern x-middleware-set-cookie. Next lägger den över
+// request-cookies när server components/server actions läser cookies()
+// (mergeMiddlewareCookies i next/dist/server/async-storage/request-store.js).
+// På requests där vi myntar eller förnyar nw_uid såg nedströms koden därför det
+// SIGNERADE "<uid>.<sig>" trots req.cookies.set ovan. Skriv om den interna
+// headern så att nw_uid där bär bare-uid:t. Set-Cookie till webbläsaren rörs
+// inte (Next skickar aldrig x-middleware-set-cookie till klienten). Övriga
+// cookies (nw_lang m.fl.) ska fortsatt synas nedströms i samma rendering.
+function hideSignedUidFromDownstream(res: NextResponse, uid: string) {
+  const header = "x-middleware-set-cookie";
+  if (!res.headers.has(header)) return;
+  // Bygg från getAll() i stället för att splitta strängen — Expires innehåller kommatecken.
+  const entries = res.cookies.getAll().map((c) => {
+    const value = c.name === "nw_uid" ? uid : c.value;
+    // Bara namn=värde behövs nedströms (RequestCookies bryr sig inte om attribut).
+    return `${c.name}=${encodeURIComponent(value)}`;
+  });
+  if (entries.length === 0) {
+    res.headers.delete(header);
+  } else {
+    res.headers.set(header, entries.join(","));
+  }
 }
 
 // session/restore undantas likt session/init: när cookien är helt borta skulle

@@ -162,6 +162,13 @@ export default function OverlayMount() {
   const onMatchClose = () => {
     const c = groupCode;
     dismiss();
+    // Matchvyn är kvitterad/stängd. /g/<kod> lyssnar (app/g/[code]/LinkClient) för
+    // att först DÅ visa "skaffa appen" — aldrig ovanpå matchen.
+    try {
+      window.dispatchEvent(new CustomEvent("nw:group-match-closed", { detail: { code: c } }));
+    } catch {
+      /* SSR/edge — irrelevant */
+    }
     if (c) {
       void shouldPromptSaveQuickStart(c).then((ok) => {
         if (ok) setQsCode(c);

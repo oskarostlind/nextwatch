@@ -622,6 +622,12 @@
       "reward": "You both get {picks} AI picks when your friend has swiped {votes} cards.",
       "share": "Share link",
       "copy": "Copy"
+    },
+    "matchCard": {
+      "title": "Want a heads-up at your next match?",
+      "text": "In the app you can create an account and keep this group – then you get a notification the next time you match.",
+      "cta": "Get the app",
+      "later": "Not now"
     }
   },
   "landing": {

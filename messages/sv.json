@@ -622,6 +622,12 @@
       "reward": "Ni får båda {picks} AI-val när din vän har swipat {votes} kort.",
       "share": "Dela länk",
       "copy": "Kopiera"
+    },
+    "matchCard": {
+      "title": "Vill du få en notis vid nästa match?",
+      "text": "I appen kan du skapa konto och spara gruppen – då får du en notis nästa gång ni matchar.",
+      "cta": "Hämta appen",
+      "later": "Inte nu"
     }
   },
   "landing": {

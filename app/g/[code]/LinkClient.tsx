@@ -21,6 +21,10 @@ import { ensureGroupDeck } from "@/lib/swipeDeckStore";
 import { notify } from "@/app/components/lib/notify";
 import { CardSkeleton } from "@/app/components/ui/Skeletons";
 import InstallNudge from "./InstallNudge";
+import MatchInstallCard from "./MatchInstallCard";
+
+/** Kampanjkod för butikslänken i kortet efter matchen (App Store ct=, Play utm_campaign). */
+const MATCH_INSTALL_CAMPAIGN = "grupp-inbjudan";
 
 const GroupSwipe = dynamic(() => import("@/app/group/swipe/_legacy"), { ssr: false });
 
@@ -46,6 +50,8 @@ export default function LinkClient({ code, hostName, hostLikes, installCampaign 
   const [state, setState] = useState<"joining" | "ready" | "error">("joining");
   const [failure, setFailure] = useState<{ reason: string; message: string } | null>(null);
   const [voted, setVoted] = useState(false);
+  // Matchvyn har setts OCH stängts — först då får "skaffa appen"-kortet visas.
+  const [matchClosed, setMatchClosed] = useState(false);
 
   const join = useCallback(async () => {
     setState("joining");
@@ -98,11 +104,14 @@ export default function LinkClient({ code, hostName, hostLikes, installCampaign 
       notify(t("link.rewardToast", { picks }));
     };
     window.addEventListener(GROUP_VOTED_EVENT, onVote);
+    const onMatchClosed = () => setMatchClosed(true);
     window.addEventListener("nw:group-match", onMatch);
+    window.addEventListener("nw:group-match-closed", onMatchClosed);
     window.addEventListener("nw:referral-reward", onReward);
     return () => {
       window.removeEventListener(GROUP_VOTED_EVENT, onVote);
       window.removeEventListener("nw:group-match", onMatch);
+      window.removeEventListener("nw:group-match-closed", onMatchClosed);
       window.removeEventListener("nw:referral-reward", onReward);
     };
     // t() är stabil per språk/namnrymd.
@@ -152,7 +161,9 @@ export default function LinkClient({ code, hostName, hostLikes, installCampaign 
         <span className="text-[13px] font-bold text-cyan-400">{hello}</span>
         <h1 className="text-[22px] font-extrabold leading-tight tracking-tight">{t("link.title")}</h1>
       </header>
-      <InstallNudge visible={voted} campaign={installCampaign} />
+      {/* Efter en match tar det lugnare "skaffa appen"-kortet över den lilla raden (aldrig båda). */}
+      <InstallNudge visible={voted && !matchClosed} campaign={installCampaign} />
+      <MatchInstallCard visible={matchClosed} campaign={MATCH_INSTALL_CAMPAIGN} />
       {state === "joining" ? (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3">
           <CardSkeleton />

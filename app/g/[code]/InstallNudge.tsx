@@ -10,8 +10,8 @@ import { useTranslations } from "next-intl";
 import { funnel } from "@/lib/funnel";
 import { canShowAppStore, storeHref } from "./AppStoreLink";
 
-const DISMISS_KEY = "nw_g_install_dismissed_until";
-const DISMISS_DAYS = 14;
+export const DISMISS_KEY = "nw_g_install_dismissed_until";
+export const DISMISS_DAYS = 14;
 
 function dismissedNow(): boolean {
   try {

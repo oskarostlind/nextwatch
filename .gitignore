@@ -42,3 +42,8 @@ next-env.d.ts
 
 .vercel
 .env*.local
+
+# Playwright (E2E)
+/test-results/
+/playwright-report/
+/e2e/.auth/

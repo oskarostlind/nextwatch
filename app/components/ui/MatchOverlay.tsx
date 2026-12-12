@@ -18,6 +18,7 @@ import TrailerModal from "@/app/components/watch/TrailerModal";
 import type { Trailer } from "@/lib/tmdbVideos";
 import type { MatchEvidence } from "@/lib/tasteModel";
 import { useTranslations } from "next-intl";
+import { ClampedPlot, TitleCreditsBlock } from "@/app/components/title/TitleCredits";
 
 export type ProviderLink = { name: string; url: string };
 
@@ -398,11 +399,8 @@ export default function MatchOverlay({
                       <div className="flex h-full flex-col">
                         <div className="mb-2 text-[15px] font-bold leading-tight">{titleLine}</div>
                         <div className="scrollbar-thin scrollbar-track-transparent scrollbar-thumb-neutral-700 grow overflow-auto overscroll-contain text-sm leading-relaxed text-white/85">
-                          {item.overview ? (
-                            <p className="whitespace-pre-line">{item.overview}</p>
-                          ) : (
-                            <p>{t("noDescription")}</p>
-                          )}
+                          <TitleCreditsBlock tmdbId={item.tmdbId} mediaType={item.tmdbType} compact className="mb-3" />
+                          <ClampedPlot text={item.overview} fallback={t("noDescription")} />
                         </div>
 
                         {providers.length > 0 && (

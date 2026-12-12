@@ -22,6 +22,7 @@ import ProfileAvatarButton, { type AvatarButtonUser } from "@/app/components/nav
 import { Button } from "@/app/components/ui/kit";
 import { useSoloSwipeDeck } from "@/app/recs/SwipeDeckProvider";
 import type { SwipeCard, SwipeProviders, Trailer } from "@/lib/swipeDeck";
+import { ClampedPlot, TitleCreditsBlock } from "@/app/components/title/TitleCredits";
 import { PROVIDERS } from "@/lib/providers";
 import { hideFor7Days, markSeen, unhide, unmarkSeen } from "@/lib/swipeDeck";
 import { getSoloDeckSnapshot, hasSoloCard, pinSoloCard } from "@/lib/swipeDeckStore";
@@ -1820,9 +1821,9 @@ function Back({
         </div>
       ) : null}
 
-      <div className="px-3 py-2 text-sm leading-relaxed text-neutral-200/90">
-        {card.overview || t("noDescription")}
-      </div>
+      <TitleCreditsBlock tmdbId={card.tmdbId} mediaType={card.mediaType} compact className="px-3 pt-2.5" />
+
+      <ClampedPlot className="px-3 py-2 text-neutral-200/90" text={card.overview} fallback={t("noDescription")} />
 
       {card.providers !== undefined && providerGroups.length > 0 ? (
         <div className="space-y-2 border-t border-white/5 px-3 py-2" onClick={(e) => e.stopPropagation()}>

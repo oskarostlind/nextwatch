@@ -25,6 +25,7 @@ import Image from "next/image";
 import { AnimatePresence, motion } from "framer-motion";
 import { Bookmark, BookmarkCheck, Heart, PlayCircle, Send, Star, X } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { ClampedPlot, TitleCreditsBlock } from "@/app/components/title/TitleCredits";
 import type { PickItem } from "@/lib/aiPick/types";
 import { trackPickEvent } from "@/lib/aiPick/client";
 import type { Trailer } from "@/lib/tmdbVideos";
@@ -212,9 +213,8 @@ export default function PickDetailSheet({ item, from, onClose, saved, saving, on
                   {meta ? <span className="text-[13px] text-white/55">{meta}</span> : null}
                 </div>
 
-                <p className="mt-3 text-sm leading-relaxed text-white/75">
-                  {item.overview || ts("noDescription")}
-                </p>
+                <TitleCreditsBlock tmdbId={item.tmdbId} mediaType={item.mediaType} className="mt-3" />
+                <ClampedPlot className="mt-3 text-white/75" text={item.overview} fallback={ts("noDescription")} />
 
                 {services.length > 0 ? (
                   <ul aria-label={t("providersAria")} className="mt-3 flex flex-wrap gap-1.5">

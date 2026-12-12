@@ -134,6 +134,14 @@
     "yes": "Ja"
   },
   "discover": {
+    "removePerson": "Ta bort {name}",
+    "tagDirecting": "Regi",
+    "tagActing": "Skådis",
+    "directedBy": "Regi",
+    "createdBy": "Skapare",
+    "cast": "Skådespelare",
+    "showMore": "Visa mer",
+    "showLess": "Visa mindre",
     "addToWatchlist": "Lägg till i watchlist",
     "inWatchlist": "I watchlist",
     "watchlistFailed": "Kunde inte spara i watchlisten. Försök igen.",
@@ -155,7 +163,18 @@
     "searchPlaceholder": "Sök titel…",
     "subtitle": "Bläddra bland filmer och serier.",
     "tipFriend": "Tipsa en vän",
-    "title": "Discover"
+    "title": "Discover",
+    "searchTitleOrPerson": "Sök titel eller person…",
+    "clearSearch": "Rensa sökningen",
+    "peopleHeading": "Personer",
+    "titlesHeading": "Titlar",
+    "filter": "Filter",
+    "filterTitle": "Filter",
+    "filterClear": "Rensa",
+    "filterGenre": "Genre och tema",
+    "filterShow": "Visa resultat",
+    "removeFilter": "Ta bort {name}",
+    "noFilterResults": "Inga titlar matchar de valda filtren."
   },
   "email": {
     "reset": {

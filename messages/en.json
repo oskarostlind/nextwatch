@@ -134,6 +134,14 @@
     "yes": "Yes"
   },
   "discover": {
+    "removePerson": "Remove {name}",
+    "tagDirecting": "Director",
+    "tagActing": "Actor",
+    "directedBy": "Director",
+    "createdBy": "Created by",
+    "cast": "Cast",
+    "showMore": "Show more",
+    "showLess": "Show less",
     "addToWatchlist": "Add to watchlist",
     "inWatchlist": "In watchlist",
     "watchlistFailed": "Couldn't save to your watchlist. Try again.",
@@ -155,7 +163,18 @@
     "searchPlaceholder": "Search titles…",
     "subtitle": "Browse films and series.",
     "tipFriend": "Share with a friend",
-    "title": "Discover"
+    "title": "Discover",
+    "searchTitleOrPerson": "Search title or person…",
+    "clearSearch": "Clear search",
+    "peopleHeading": "People",
+    "titlesHeading": "Titles",
+    "filter": "Filter",
+    "filterTitle": "Filters",
+    "filterClear": "Clear",
+    "filterGenre": "Genre and theme",
+    "filterShow": "Show results",
+    "removeFilter": "Remove {name}",
+    "noFilterResults": "No titles match the selected filters."
   },
   "email": {
     "reset": {

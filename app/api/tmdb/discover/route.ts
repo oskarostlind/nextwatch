@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { prisma } from "../../../../lib/prisma";
 import { tmdbLanguageFromCookies } from "@/lib/tmdbLanguage";
 import { fillMissingRatings } from "@/lib/omdbRating";
+import { titlesWithPeople, tmdbGet } from "@/lib/tmdbPeople";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -69,6 +70,12 @@ export async function GET(req: Request) {
       .filter(Boolean)
       .join("|");
     const useMyProviders = url.searchParams.get("myProviders") === "1";
+    // Personfilter (skådis/regi): TMDB person-id:n, max 3. Alla måste vara med.
+    const withPeople = (url.searchParams.get("with_people") || "")
+      .split(",")
+      .map((s) => Number(s.trim()))
+      .filter((n) => Number.isInteger(n) && n > 0)
+      .slice(0, 3);
 
     // Default region/language; override från cookies (i första hand) eller profil
     let region = "SE";
@@ -95,6 +102,10 @@ export async function GET(req: Request) {
         // (If you later store provider IDs, map them here and set with_watch_providers=ids)
         withProviders = ""; // left blank intentionally until IDs are stored
       }
+    }
+
+    if (withPeople.length > 0) {
+      return NextResponse.json(await peoplePage(withPeople, type, language, sortBy, withGenres, withKeywords, page));
     }
 
     const qs = new URLSearchParams({
@@ -168,4 +179,71 @@ export async function GET(req: Request) {
     const msg = e instanceof Error ? e.message : String(e);
     return NextResponse.json({ ok: false, error: msg }, { status: 500 });
   }
+}
+
+const PAGE_SIZE = 20;
+
+/**
+ * Titlar med valda personer, ur personernas egna credits (lib/tmdbPeople.ts).
+ * Hela filmografin visas, inte bara det som streamas: den som filtrerar på en
+ * person vill se allt hen gjort, kortet visar var det finns.
+ */
+async function peoplePage(
+  personIds: number[],
+  type: "movie" | "tv",
+  language: string,
+  sortBy: string,
+  withGenres: string,
+  withKeywords: string,
+  page: number
+) {
+  const genres = withGenres
+    .split(",")
+    .map((g) => Number(g))
+    .filter((n) => Number.isInteger(n) && n > 0);
+  let list = await titlesWithPeople(personIds, type, language);
+  if (genres.length) list = list.filter((t) => genres.every((g) => t.genre_ids.includes(g)));
+  // Sub-genrer (TMDB-nyckelord, ELLER som i discover): credits saknar nyckelord,
+  // så de hämtas per titel. En personfilmografi är liten; taket skyddar ändå.
+  const keywords = new Set(withKeywords.split("|").map(Number).filter((n) => Number.isInteger(n) && n > 0));
+  if (keywords.size) {
+    const pool = [...list].sort((a, b) => b.popularity - a.popularity).slice(0, 80);
+    const hits = await Promise.all(
+      pool.map(async (t) => {
+        try {
+          const d = await tmdbGet<{ keywords?: { id: number }[]; results?: { id: number }[] }>(
+            `/${type}/${t.id}/keywords`,
+            86400
+          );
+          return (d.keywords ?? d.results ?? []).some((k) => keywords.has(k.id)) ? t : null;
+        } catch {
+          return null;
+        }
+      })
+    );
+    list = hits.filter((t): t is NonNullable<typeof t> => t !== null);
+  }
+  if (sortBy === "vote_average.desc") {
+    // Samma tanke som golvet i vanliga discover, fast lägre: en filmografi är
+    // kort, och 300 röster skulle tömma listan för mindre kända personer.
+    list = list.filter((t) => (t.vote_count ?? 0) >= 50);
+    list.sort(
+      (a, b) =>
+        weightedRating(b.vote_count ?? 0, b.vote_average ?? 0) - weightedRating(a.vote_count ?? 0, a.vote_average ?? 0)
+    );
+  } else if (sortBy.startsWith("first_air_date") || sortBy.startsWith("primary_release_date")) {
+    list.sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
+  } else {
+    list.sort((a, b) => b.popularity - a.popularity);
+  }
+  const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+  const items: Item[] = list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((t) => ({
+    id: t.id,
+    mediaType: type,
+    title: t.title,
+    posterPath: t.poster_path,
+    year: yearFrom(t.date),
+    voteAverage: (t.vote_count ?? 0) > 0 ? t.vote_average : null,
+  }));
+  return { ok: true, page, totalPages, items };
 }

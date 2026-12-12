@@ -1,0 +1,106 @@
+# E2E-sviten (Playwright) mot Vercel-previewn för varje PR.
+#
+# Vercel skapar en GitHub-deployment per preview; när den är klar
+# (deployment_status = success) körs sviten mot previewns URL. Previews är
+# inte längre SSO-skyddade (avstängt 2026-12-12). Slås skyddet på igen: lägg
+# Vercels "Protection Bypass for Automation" i repo-secreten
+# VERCEL_AUTOMATION_BYPASS_SECRET så används den automatiskt.
+#
+# Previews delar databas med produktionen: sviten skapar EN gäst, rör bara den
+# och raderar den efteråt (se e2e/env.ts).
+name: E2E
+
+on:
+  deployment_status:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: "Sajt att testa (t.ex. en preview-URL)"
+        required: true
+
+concurrency:
+  group: e2e-${{ github.event.deployment.ref || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  e2e:
+    # Bara lyckade preview-deployments (inte produktion, inte pågående/fel).
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.deployment_status.state == 'success' &&
+       startsWith(github.event.deployment_status.environment, 'Preview'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    env:
+      CI: "true"
+      E2E_BASE_URL: ${{ github.event.inputs.base_url || github.event.deployment_status.environment_url || github.event.deployment_status.target_url }}
+      E2E_EXPECT_SHA: ${{ github.event_name == 'deployment_status' && github.event.deployment.sha || '' }}
+      # postinstall kör prisma generate (läser bara schemat, ansluter aldrig).
+      DATABASE_URL: postgresql://unused:unused@127.0.0.1:5432/unused
+
+    steps:
+      # Bypass-hemligheten får aldrig nå kod från en fork-PR (repot är
+      # publikt). Den ges bara till teststeget, och bara när commiten tillhör
+      # en gren i det här repot. Manuella körningar startas av en med
+      # skrivrätt och räknas som betrodda.
+      - name: Betrodd källa?
+        id: trust
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.deployment.sha }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "trusted=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          forks=$(gh api "repos/${{ github.repository }}/commits/$SHA/pulls" \
+            --jq '[.[] | select(.head.repo.full_name != "${{ github.repository }}")] | length')
+          same=$(gh api "repos/${{ github.repository }}/commits/$SHA/pulls" \
+            --jq '[.[] | select(.head.repo.full_name == "${{ github.repository }}")] | length')
+          if [ "$forks" = "0" ] && [ "$same" != "0" ]; then
+            echo "trusted=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "trusted=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Commiten hör inte (bara) till en gren i repot — E2E körs inte med bypass-hemligheten."
+          fi
+
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.deployment.sha || github.sha }}
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installera beroenden
+        run: npm ci
+
+      - name: Installera Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Kör E2E mot ${{ env.E2E_BASE_URL }}
+        if: steps.trust.outputs.trusted == 'true'
+        env:
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: npm run test:e2e
+
+      - name: Ladda upp Playwright-rapport
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v5
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 14
+
+      - name: Ladda upp traces vid fel
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v5
+        with:
+          name: test-results
+          path: test-results/
+          retention-days: 7

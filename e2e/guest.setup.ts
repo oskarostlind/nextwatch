@@ -24,9 +24,17 @@ setup("skapa gäst", async ({ browser }) => {
     await page.goto(`/api/version?${qs.toString()}`);
   }
 
-  // Ger nw_uid-cookien (middleware stämplar alla besökare).
+  // Ger nw_uid-cookien (middleware stämplar alla besökare). Utan giltig
+  // bypass hamnar vi på Vercels inloggningssida (HTML) i stället för JSON.
   const res = await page.goto("/api/version");
-  expect(res?.status(), "previewn svarar (fel bypass-hemlighet ger 401)").toBe(200);
+  const contentType = res?.headers()["content-type"] ?? "";
+  expect(
+    res?.status() === 200 && contentType.includes("application/json"),
+    `previewn svarar inte med appen (status ${res?.status()}, ${contentType}, url ${page.url()}). ` +
+      (BYPASS_SECRET
+        ? "Stämmer VERCEL_AUTOMATION_BYPASS_SECRET med Vercels Protection Bypass for Automation?"
+        : "VERCEL_AUTOMATION_BYPASS_SECRET saknas — previewn är SSO-skyddad."),
+  ).toBe(true);
   // Rätt bygge? CI skickar med PR-commitens sha.
   const expectSha = process.env.E2E_EXPECT_SHA;
   if (expectSha) {

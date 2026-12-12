@@ -36,8 +36,10 @@ import {
   loadGenreStats,
   loadGenreStatsForUsers,
   type GenreStats,
+  behavioralLanguageScore,
 } from "@/lib/genreStats";
 import { fillMissingRatings } from "@/lib/omdbRating";
+import { loadNeverKeys } from "@/lib/dislikeMemory";
 import { pendingGroupLikeKeys, type PendingLikeKey } from "@/lib/referral";
 
 export type { MatchEvidence, MediaType, SwipeMediaFilter };
@@ -321,9 +323,64 @@ function isExcludedByRecycle(at: Date, recycleDays: number): boolean {
  *      återvunna titlar scorar bra får de aldrig dominera — merparten av
  *      leken ska alltid vara genuint osett.
  */
-const RECYCLE_PENALTY_BASE = 2.5;
+const RECYCLE_PENALTY_BASE = 4; // 2.5 → 4 (2026-12-12): recyclade nej rankade fortfarande i topp 10
 const RECYCLE_PENALTY_HALF_LIFE_DAYS = 365;
 const RECYCLED_SHARE_MAX = 0.2;
+
+/**
+ * Kortaste recycle-fönstret. Profile.recycleAfterDays har default 14 och ingen
+ * UI som ändrar det — 14 dagar släppte tillbaka nästan varje nej direkt
+ * (benchmark 2026-12-12). ≤ 0 betyder fortsatt "aldrig tillbaka".
+ */
+const MIN_RECYCLE_DAYS = 90;
+function effectiveRecycleDays(days: number | null | undefined): number {
+  if (typeof days === "number" && days <= 0) return days;
+  return Math.max(days ?? MIN_RECYCLE_DAYS, MIN_RECYCLE_DAYS);
+}
+
+/** Kandidater som går vidare till V2/MMR: den visade typen resp. den andra (preferType). */
+const TOP_N = 50;
+const OTHER_TYPE_N = 15;
+/** V1-bonus för titlar som matchar profilens/gruppens valda sub-genrer. */
+const KEYWORD_MATCH_BONUS = 0.6;
+/**
+ * Vikt för språkaffinitet (lib/genreStats.ts behavioralLanguageScore, [−1, 1]),
+ * skalad med statistikens blend. I klass med genretermen så k-drama/anime inte
+ * fyller leken för den som nobbar dem — men aldrig ett hårt filter.
+ */
+const LANGUAGE_WEIGHT = 2.5;
+
+/** Utforskning: andel av leken och avstånd mellan utforskningskorten. */
+const EXPLORE_SHARE = 0.1;
+const EXPLORE_EVERY = 10;
+
+/**
+ * Storswipare har betat av populärtoppen, så djupskanningen når titlar med
+ * en handfull röster. Smaktermerna kan inte skilja en obskyr träff från en
+ * bra, så dämpa dem (skalas med smak-konfidensen; nya användare påverkas inte).
+ */
+function obscurityPenalty(count: number | undefined, type: MediaType): number {
+  const c = count ?? 0;
+  const [low, mid] = type === "tv" ? [80, 250] : [150, 500];
+  return c < low ? 1.2 : c < mid ? 0.5 : 0;
+}
+
+/** Pass D: hur många av användarens starkaste personer som söks på. */
+const PEOPLE_PASS_MAX = 6;
+
+/**
+ * Nya användare (2026-12-12): de första korten avgör om appen känns rätt, och
+ * utan smakdata är popularitet en dålig proxy — populärt just nu är ofta nya,
+ * splittrande titlar. Den här termen lyfter breda publikfavoriter (högt betyg
+ * på MÅNGA röster) och tonas ut med smak-konfidensen, så veteraner påverkas
+ * inte. Max ≈ +1.2 för t.ex. 8,5 på 20 000 röster, negativ under 6,3.
+ */
+function coldStartBonus(avg: number | undefined, count: number | undefined): number {
+  if (!avg || !count) return 0;
+  const quality = Math.max(-1, Math.min(1, (avg - 6.8) / 1.2));
+  const breadth = Math.min(1, Math.log10(Math.max(1, count)) / 4);
+  return 1.2 * quality * breadth;
+}
 
 function recyclePenalty(ageDays: number): number {
   return RECYCLE_PENALTY_BASE * Math.pow(0.5, ageDays / RECYCLE_PENALTY_HALF_LIFE_DAYS);
@@ -611,6 +668,15 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
     // filtrera lokalt. `mediaFilter` ovan rapporteras ändå som profilens värde,
     // så klientens default-vy stämmer. Grupp/cron sätter inte flaggan.
     const effectiveFilter: SwipeMediaFilter = forceAllMedia && !isGroup ? "both" : mediaFilter;
+    // Solo-däcket hämtar båda typerna, men klienten VISAR bara profilens typ.
+    // Benchmarken 2026-12-12: med Serier-filtret var bara 24 av 100 kort
+    // serier, så de få som nådde användaren var de sämsta. preferType styr
+    // därför retrieval-djup och urval mot den typ som faktiskt visas; den
+    // andra typen får en mindre andel så ett filterbyte inte ger tom lek.
+    const preferType: MediaType | null =
+      forceAllMedia && !isGroup && (mediaFilter === "movie" || mediaFilter === "tv")
+        ? mediaFilter
+        : null;
     const wantMovie = effectiveFilter === "both" || effectiveFilter === "movie";
     const wantTv = effectiveFilter === "both" || effectiveFilter === "tv";
     // Alla medlemsprofiler (för providers, genrer, ålder och seeds).
@@ -678,6 +744,8 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
       ? loadGenreStatsForUsers(groupMemberIds)
       : loadGenreStats(uid);
     genreStatsPromise.catch(() => {});
+    // Permanent bortvalda titlar (två nej, eller "Inte för mig") — lib/dislikeMemory.ts.
+    const neverKeysPromise = loadNeverKeys(isGroup ? groupMemberIds : [uid]);
 
     const providerStringList = resolveProviderStrings(tasteInput);
     const usedProviderIds = getProviderIds(providerStringList);
@@ -685,9 +753,9 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
     const certMax = resolveMaxCert(tasteInput);
 
     const recycleByUser = new Map<string, number>();
-    recycleByUser.set(uid, profile.recycleAfterDays ?? 14);
+    recycleByUser.set(uid, effectiveRecycleDays(profile.recycleAfterDays));
     for (const p of memberProfiles) {
-      recycleByUser.set(p.userId, p.recycleAfterDays ?? 14);
+      recycleByUser.set(p.userId, effectiveRecycleDays(p.recycleAfterDays));
     }
 
     const exclusionRatings = isGroup ? groupRatings : ratings;
@@ -742,10 +810,12 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
     // Popularitet tonas ned för veteraner (kvalitetsvikt 0.60 → 0.15), smaken
     // skruvas upp (1.0 → 2.5). Ett golv (0.75-kapet) gör att kvalitet aldrig helt
     // försvinner, så veteraner slipper obskyra lågkvaltitlar. Trimmas i mät-passet.
-    const qualityWeight = 0.6 * (1 - 0.75 * tasteConfidence);
+    // Golvet höjt 2026-12-12 (0.15 → 0.30): med 0.15 vann obskyra titlar
+    // (få röster, smal genreträff) över breda kvalitetstitlar för storswipare.
+    const qualityWeight = 0.6 * (1 - 0.5 * tasteConfidence);
     const tasteWeight = 1 + 1.5 * tasteConfidence;
 
-    const watchKeys = new Set<string>();
+    const watchKeys = new Set<string>(await neverKeysPromise);
     /**
      * Titlar som passerat recycle-fönstret och därmed är TILLÅTNA igen — men
      * med straff (se recyclePenalty ovan). Nyckel → svepets ålder i dagar.
@@ -763,7 +833,7 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
         watchKeys.add(key);
         continue;
       }
-      const recycle = recycleByUser.get(r.userId) ?? 14;
+      const recycle = recycleByUser.get(r.userId) ?? MIN_RECYCLE_DAYS;
       if (isExcludedByRecycle(r.decidedAt, recycle)) {
         watchKeys.add(key);
       } else if (r.decision === "dislike" || r.decision === "seen") {
@@ -902,6 +972,22 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
 
     const baseRaw: { id: number; tmdbType: MediaType; item: TMDBListItem }[] = [];
     const seenCandidate = new Set<string>();
+    /**
+     * Osedda kandidater (ej återvunna) av den typ som visas. Skanningens mål
+     * räknar BARA dessa: tidigare räknades återvunna dislikes in, så en
+     * storswipare nådde målet på en pool som till hälften bestod av titlar
+     * hen redan nobbat (benchmark 2026-12-12: 48 % av leken).
+     */
+    const unseenCount = () =>
+      baseRaw.reduce(
+        (n, c) =>
+          n +
+          ((!preferType || c.tmdbType === preferType) &&
+          !recycledAgeDays.has(`${c.tmdbType}_${c.id}`)
+            ? 1
+            : 0),
+        0,
+      );
 
     // Sidorna hämtas i klumpar i stället för en i taget: djupet ovan behövs bara
     // för storswipare, men om de 40 sidorna kördes sekventiellt skulle just de
@@ -1025,7 +1111,7 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
             }
           }
 
-          if (baseRaw.length >= target) break outer;
+          if (unseenCount() >= target) break outer;
         }
 
         if (scannedTo >= localMaxPages) break; // Inga fler TMDB-sidor att hämta.
@@ -1033,12 +1119,30 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
       return scannedTo;
     }
 
-    const scannedTo = await scanDiscoverPages({
+    // Solo med sub-genrer: strikt-passet tar halva målet, sedan ett ofiltrerat
+    // pass från SAMMA sida (benchmark 2026-12-12: med 15 hårda sub-genrer
+    // hittade leken aldrig Adolescence, Narcos: Mexico m.fl. — breda
+    // kvalitetstitlar utan just de nyckelorden). Matchande titlar får bonus.
+    const soloKeywordSplit = !isGroup && !!withKeywords;
+    let scannedTo = await scanDiscoverPages({
       filters: { withGenresMovie, withGenresTv, withKeywords },
       startPage: startTmdbPage,
       maxPages: MAX_PAGES_PER_REQUEST,
-      target: CANDIDATE_TARGET,
+      target: soloKeywordSplit ? CANDIDATE_TARGET / 2 : CANDIDATE_TARGET,
     });
+    /** Kandidater som matchar ett explicit sub-genre-val (strikt-passet) — får en bonus i V1. */
+    const keywordMatchKeys = withKeywords
+      ? new Set(baseRaw.map((c) => `${c.tmdbType}_${c.id}`))
+      : new Set<string>();
+    if (soloKeywordSplit) {
+      const unfilteredTo = await scanDiscoverPages({
+        filters: {},
+        startPage: startTmdbPage,
+        maxPages: MAX_PAGES_PER_REQUEST,
+        target: CANDIDATE_TARGET,
+      });
+      scannedTo = Math.max(scannedTo, unfilteredTo);
+    }
 
     /**
      * Vidgning: gruppens hårda genre-/nyckelordsfilter (kugghjulet respektive
@@ -1053,17 +1157,16 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
      * inget här). `broadened` skickas till klienten så den kan berätta för
      * användaren att sökningen vidgades.
      *
-     * Solo-swipen har också ett hårt sub-genre-filter (withKeywords), men den
-     * ska INTE vidgas automatiskt här — dess val i Profil är lika explicit som
-     * gruppens och ska förbli hårt (samma princip som kommentaren ovan filtren
-     * beskriver). Bara gruppleken tömdes utan återhämtning, så bara den får
-     * automatisk vidgning; `isGroup`-vakten nedan håller solo oförändrad.
+     * Solo vidgas inte här: sedan 2026-12-12 kör solo alltid ett ofiltrerat
+     * pass efter strikt-passet (se soloKeywordSplit ovan), och sub-genrerna
+     * är en bonus i scoringen i stället för ett hårt filter.
+     * Tröskeln räknar osett, inte hela poolen (återvunna fyllde ut den förut).
      */
-    const POOL_THIN_TARGET = 20;
+    const POOL_THIN_TARGET = 30;
     const RELAX_MAX_PAGES = 20;
     const broadened = { keywords: false, genres: false };
 
-    if (isGroup && withKeywords && baseRaw.length < POOL_THIN_TARGET) {
+    if (isGroup && withKeywords && unseenCount() < POOL_THIN_TARGET) {
       await scanDiscoverPages({
         filters: { withGenresMovie, withGenresTv, withKeywords: undefined },
         startPage: 1,
@@ -1072,7 +1175,7 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
       });
       broadened.keywords = true;
     }
-    if (isGroup && (withGenresMovie || withGenresTv) && baseRaw.length < POOL_THIN_TARGET) {
+    if (isGroup && (withGenresMovie || withGenresTv) && unseenCount() < POOL_THIN_TARGET) {
       await scanDiscoverPages({
         filters: { withGenresMovie: undefined, withGenresTv: undefined, withKeywords: undefined },
         startPage: 1,
@@ -1105,10 +1208,10 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
      */
     const TASTE_RETRIEVAL_UNSEEN_MIN = 40;
     const TASTE_RETRIEVAL_PAGES = 2;
-    const unseenAfterScan = baseRaw.reduce(
-      (n, c) => n + (recycledAgeDays.has(`${c.tmdbType}_${c.id}`) ? 0 : 1),
-      0,
-    );
+    const unseenAfterScan = unseenCount();
+    const directedKeywords = broadened.keywords || soloKeywordSplit ? undefined : withKeywords;
+    const directedMovie = wantMovie && (!preferType || preferType === "movie");
+    const directedTv = wantTv && (!preferType || preferType === "tv");
     if (unseenAfterScan < TASTE_RETRIEVAL_UNSEEN_MIN) {
       const [genreStatsEarly, tasteEarly] = await Promise.all([
         genreStatsPromise.catch(() => ({}) as GenreStats),
@@ -1123,14 +1226,14 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
           const total = s.p + s.n;
           return { gid: Number(gid), total, score: ((s.p - s.n) / (total + 4)) * Math.log10(total + 1) };
         })
-        .filter((g) => g.total >= 20 && g.score > 0)
+        .filter((g) => Number.isFinite(g.gid) && g.total >= 20 && g.score > 0)
         .sort((a, b) => b.score - a.score)
         .slice(0, 3)
         .map((g) => g.gid);
 
       // Pass C: topp-8 positiva smak-keywords. Respektera ett explicit
       // sub-genre-val (withKeywords) — då styr det, inte de härledda.
-      const topTasteKeywords = withKeywords
+      const topTasteKeywords = directedKeywords
         ? []
         : Array.from(tasteEarly?.keywordW.entries() ?? [])
             .filter(([, w]) => w > 0)
@@ -1148,7 +1251,7 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
         certification_country: "SE",
         "certification.lte": certMax,
         "vote_count.gte": 300,
-        with_keywords: withKeywords,
+        with_keywords: directedKeywords,
       };
       const commonTv = {
         language: locale,
@@ -1157,20 +1260,20 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
         with_watch_providers: tmdbProviderString,
         without_genres: showKidsContent ? undefined : "10762,10751",
         "vote_count.gte": 150,
-        with_keywords: withKeywords,
+        with_keywords: directedKeywords,
       };
       for (let p = 1; p <= TASTE_RETRIEVAL_PAGES; p++) {
         for (const gid of topBehaviorGenres) {
-          if (wantMovie)
+          if (directedMovie)
             directedQueries.push({ path: "/discover/movie", params: { ...commonMovie, with_genres: String(gid), sort_by: "vote_average.desc", page: p } });
-          if (wantTv)
+          if (directedTv)
             directedQueries.push({ path: "/discover/tv", params: { ...commonTv, with_genres: String(gid), sort_by: "vote_average.desc", page: p } });
         }
         if (topTasteKeywords.length > 0) {
           const kw = topTasteKeywords.join("|");
-          if (wantMovie)
+          if (directedMovie)
             directedQueries.push({ path: "/discover/movie", params: { ...commonMovie, with_keywords: kw, sort_by: "vote_count.desc", page: p } });
-          if (wantTv)
+          if (directedTv)
             directedQueries.push({ path: "/discover/tv", params: { ...commonTv, with_keywords: kw, sort_by: "vote_count.desc", page: p } });
         }
       }
@@ -1190,6 +1293,46 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
           if (watchKeys.has(key) || seenCandidate.has(key)) continue;
           seenCandidate.add(key);
           baseRaw.push({ id: r.id, tmdbType: type, item: r });
+        }
+      }
+    }
+
+    /* -------- Pass D: personer (2026-12-12) --------
+     *
+     * Regi och skådespelare väger redan i V2 (scoreTaste), men bara på
+     * kandidater som RETRIEVAL råkat hitta — benchmarken visade att Fincher
+     * (8/8 positiva), Nolan (10/11) och Guy Ritchie (7/8) aldrig kom med
+     * eftersom deras titlar inte låg i popularitetstoppen. Ett billigt pass
+     * (TMDB:s with_people, ELLER-semantik, cachat) hämtar filmer med de
+     * personer användaren oftast gillar. Bara film: /discover/tv saknar
+     * personfilter. Körs för alla med tillräcklig smakdata, inte bara svultna.
+     */
+    if (wantMovie && (!preferType || preferType === "movie") && !isGroup) {
+      const tasteForPeople = await tastePromise.catch(() => null);
+      const topPeople = Array.from(tasteForPeople?.peopleW.entries() ?? [])
+        .filter(([, w]) => w > 0.25)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, PEOPLE_PASS_MAX)
+        .map(([id]) => id);
+      if (topPeople.length >= 3) {
+        const res = await tmdbGet<TMDBPaged<TMDBListItem>>("/discover/movie", {
+          language: locale,
+          region,
+          watch_region: region,
+          with_watch_providers: tmdbProviderString,
+          without_genres: showKidsContent ? undefined : "10751",
+          certification_country: "SE",
+          "certification.lte": certMax,
+          "vote_count.gte": 200,
+          with_people: topPeople.join("|"),
+          sort_by: "vote_count.desc",
+          page: 1,
+        }, "force-cache").catch(() => ({ page: 1, results: [] as TMDBListItem[] }));
+        for (const r of res.results) {
+          const key = `movie_${r.id}`;
+          if (watchKeys.has(key) || seenCandidate.has(key)) continue;
+          seenCandidate.add(key);
+          baseRaw.push({ id: r.id, tmdbType: "movie", item: r });
         }
       }
     }
@@ -1246,6 +1389,10 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
       const key = `${u.tmdbType}_${u.id}`;
       const gScore = genreScore(u.item.genre_ids, movieIdToName, tvIdToName, u.tmdbType, likedGenres, dislikedGenres);
       const bScore = behavioralGenreScore(u.item.genre_ids, genreStats);
+      const lScore = behavioralLanguageScore(u.item.original_language, genreStats);
+      const kwBonus = keywordMatchKeys.has(`${u.tmdbType}_${u.id}`) ? KEYWORD_MATCH_BONUS : 0;
+      const cold = coldStartBonus(u.item.vote_average, u.item.vote_count) * (1 - tasteConfidence);
+      const obscure = obscurityPenalty(u.item.vote_count, u.tmdbType) * tasteConfidence;
       const qScore = qualityScore(u.item.vote_average, u.item.vote_count);
       const rBonus = recencyBonus(yearFrom(u.item));
       const recycledAge = recycledAgeDays.get(key);
@@ -1257,6 +1404,10 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
         scoreV1:
           DECLARED_GENRE_WEIGHT * gScore +
           BEHAVIOR_GENRE_WEIGHT * bScore +
+          LANGUAGE_WEIGHT * statsBlend * lScore +
+          kwBonus +
+          cold -
+          obscure +
           qualityWeight * qScore +
           0.2 * rBonus -
           rPenalty,
@@ -1269,8 +1420,49 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
     // V2 taste — uppslagen startades direkt efter DB-läsningen (tastePromise)
     // och har fått löpa parallellt med discover-skanningen ovan.
     const taste = await tastePromise;
-    const N = Math.min(50, scoredV1.length);
-    const topItems = scoredV1.slice(0, N);
+    // Urvalet till V2/MMR: osedda först, återvunna bara upp till andelstaket.
+    // Förut togs de 50 bästa V1 rakt av — med en svulten pool var hälften
+    // återvunna dislikes, och MMR-taket släppte in dem ändå när osett tog slut.
+    // Med preferType (solo, Film- eller Serier-filter) får den visade typen
+    // hela djupet och den andra en mindre andel.
+    const takeTop = (list: Scored[], n: number): Scored[] => {
+      const unseen = list.filter((x) => !x.recycled).slice(0, n);
+      const recycled = list
+        .filter((x) => x.recycled)
+        .slice(0, Math.floor(Math.max(unseen.length, 5) * RECYCLED_SHARE_MAX));
+      return [...unseen, ...recycled];
+    };
+    const topItems = preferType
+      ? [
+          ...takeTop(scoredV1.filter((x) => x.type === preferType), TOP_N),
+          ...takeTop(scoredV1.filter((x) => x.type !== preferType), OTHER_TYPE_N),
+        ]
+      : takeTop(scoredV1, TOP_N);
+
+    // Utforskning (2026-12-12): en liten andel av leken är titlar UTANFÖR det
+    // algoritmen redan tror att användaren gillar — annars lär den sig aldrig
+    // något nytt och leken krymper mot samma genrer. Kandidaterna är osedda,
+    // hög kvalitet (≥ 7,0 på ≥ 300 röster), utanför toppurvalet och inte i en
+    // genre/ett språk användaren tydligt nobbar. De bästa på kvalitet vinner;
+    // de vävs in med jämna mellanrum efter MMR (se nedan).
+    const topKeySet = new Set(topItems.map((t) => t.key));
+    const exploreItems = scoredV1
+      .filter(
+        (x) =>
+          !x.recycled &&
+          !topKeySet.has(x.key) &&
+          (!preferType || x.type === preferType) &&
+          (x.base.vote_average ?? 0) >= 7 &&
+          (x.base.vote_count ?? 0) >= 300 &&
+          behavioralGenreScore(x.base.genre_ids, genreStats) > -0.45 &&
+          behavioralLanguageScore(x.base.original_language, genreStats) > -0.3,
+      )
+      .sort(
+        (a, b) =>
+          qualityScore(b.base.vote_average, b.base.vote_count) -
+          qualityScore(a.base.vote_average, a.base.vote_count),
+      )
+      .slice(0, Math.ceil(TOP_N * EXPLORE_SHARE));
 
     type CachedFeatures = Awaited<ReturnType<typeof fetchFeatures>>;
     const featureCache = new Map<string, CachedFeatures>();
@@ -1419,8 +1611,9 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
 
     // Diversifiering (MMR) + andelstak för återvunna titlar: högst
     // RECYCLED_SHARE_MAX av leken får vara tidigare bortsvept, oavsett score.
-    // När taket är nått hoppar urvalet över återvunna kandidater — finns inget
-    // osett kvar i poolen tillåts de ändå (hellre en full lek än en tom).
+    // Taket är HÅRT sedan 2026-12-12 — förut släpptes återvunna in när osett
+    // tog slut, och för en storswipare blev 48 % av leken gamla nej. Hellre en
+    // kortare sida (klienten hämtar nästa) än en lek full av titlar man nobbat.
     const lambda = 0.3;
     const K = Math.min(100, scoredFinal.length);
     const recycledMax = Math.ceil(K * RECYCLED_SHARE_MAX);
@@ -1429,8 +1622,7 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
     const pool = [...scoredFinal].sort((a, b) => b.scoreFinal - a.scoreFinal);
 
     while (selected.length < K && pool.length > 0) {
-      const recycledCapped =
-        recycledSelected >= recycledMax && pool.some((c) => !c.recycled);
+      const recycledCapped = recycledSelected >= recycledMax;
       let bestIdx = -1;
       let bestScore = -Infinity;
       for (let i = 0; i < pool.length; i++) {
@@ -1452,6 +1644,28 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
       if (pool[bestIdx].recycled) recycledSelected++;
       selected.push(pool[bestIdx]);
       pool.splice(bestIdx, 1);
+    }
+
+    // Väv in utforskningen: var EXPLORE_EVERY:e plats, med start på plats 6
+    // (de första korten ska vara säkra träffar).
+    if (exploreItems.length > 0) {
+      const emptyFeatures = { keywords: [], directors: [], cast: [], genres: [] } as CachedFeatures;
+      let pos = 5;
+      for (const x of exploreItems) {
+        if (pos > selected.length) break;
+        selected.splice(pos, 0, {
+          id: x.id,
+          type: x.type,
+          base: x.base,
+          scoreFinal: x.scoreV1,
+          scoreTasteOnly: 0,
+          kwSet: new Set(),
+          genSet: new Set((x.base.genre_ids ?? []) as number[]),
+          features: emptyFeatures,
+          recycled: false,
+        });
+        pos += EXPLORE_EVERY;
+      }
     }
 
     const genreMaps = { movieIdToName, tvIdToName };

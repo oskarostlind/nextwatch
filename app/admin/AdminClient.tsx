@@ -44,6 +44,7 @@ import FunnelPanel, { type FunnelData } from "./FunnelPanel";
 import MailPanel, { MailComposer, type ComposeDraft } from "./MailPanel";
 import AdsPanel from "./AdsPanel";
 import PickPanel from "./PickPanel";
+import RecsPanel from "./RecsPanel";
 import PushPanel from "./PushPanel";
 import AppStoreSourcesPanel from "./AppStoreSourcesPanel";
 import { acquisitionLabel, isMetaChannel, platformLabel, type AcqPlatform } from "@/lib/acquisition";
@@ -103,7 +104,7 @@ type SourceRow = SourceCounts & {
 };
 type PlatformRow = SourceCounts & { platform: AcqPlatform };
 
-type Tab = "overview" | "funnel" | "retention" | "users" | "mail" | "pick" | "push";
+type Tab = "overview" | "funnel" | "retention" | "users" | "mail" | "pick" | "push" | "recs";
 type Sort = "newest" | "active" | "ratings";
 
 const RANGES = [7, 30, 90, 365] as const;
@@ -177,7 +178,7 @@ export default function AdminClient() {
   // Djuplänk från push ("Mejl från …") → /admin?tab=mail
   useEffect(() => {
     const t = new URLSearchParams(window.location.search).get("tab");
-    if (t === "mail" || t === "users" || t === "funnel" || t === "retention" || t === "pick" || t === "push") setTab(t);
+    if (t === "mail" || t === "users" || t === "funnel" || t === "retention" || t === "pick" || t === "push" || t === "recs") setTab(t);
   }, []);
   const [range, setRange] = useState<(typeof RANGES)[number]>(30);
 
@@ -393,6 +394,7 @@ export default function AdminClient() {
               ["mail", "Mejl"],
               ["pick", "Välj åt mig"],
               ["push", "Push"],
+              ["recs", "Rekommendationer"],
             ] as const
           ).map(([k, label]) => (
             <button
@@ -855,6 +857,7 @@ export default function AdminClient() {
         {tab === "mail" && <MailPanel />}
         {tab === "pick" && <PickPanel />}
         {tab === "push" && <PushPanel />}
+        {tab === "recs" && <RecsPanel />}
       </div>
 
       {openUser && (

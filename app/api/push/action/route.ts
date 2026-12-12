@@ -55,7 +55,7 @@ export async function POST(req: Request) {
         break;
       }
       case "nope": {
-        await saveSwipeDecision({ userId: uid, tmdbId, mediaType, decision: "dislike" });
+        await saveSwipeDecision({ userId: uid, tmdbId, mediaType, decision: "dislike", strongDislike: true });
         break;
       }
       case "seen": {

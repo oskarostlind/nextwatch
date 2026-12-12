@@ -11,6 +11,10 @@
     {
       "path": "/api/cron/asc-downloads",
       "schedule": "30 7 * * *"
+    },
+    {
+      "path": "/api/cron/recs-health",
+      "schedule": "0 5 * * 1"
     }
   ]
 }

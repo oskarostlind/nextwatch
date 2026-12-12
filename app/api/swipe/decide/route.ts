@@ -3,7 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import prisma from "../../../../lib/prisma";
 import { getSwipeAllowance, swipeLimitPayload } from "../../../../lib/swipeLimit";
-import { recordSwipeGenres } from "../../../../lib/genreStats";
+import { scheduleSwipeGenres } from "../../../../lib/genreStats";
+import { noteDislike } from "@/lib/dislikeMemory";
 import { apiMsg } from "@/lib/apiMessages";
 
 export const runtime = "nodejs";
@@ -40,6 +41,8 @@ export async function POST(req: NextRequest) {
   // Spara beslutet (upsert så upprepade swipes inte kraschar). rating rörs INTE:
   // att nolla den här raderade nysatta betyg i sett-flödet (race mot
   // /api/ratings/save) — betyget ägs av betygsflödena, svepet bara beslutet.
+  // "Aldrig" kontra "inte nu" (lib/dislikeMemory.ts) — räknas FÖRE upserten.
+  if (decision === "dislike") await noteDislike({ userId: uid, tmdbId, mediaType });
   await prisma.rating.upsert({
     where: { userId_tmdbId_mediaType: { userId: uid, tmdbId, mediaType } },
     update: { decision, decidedAt: new Date() },
@@ -54,7 +57,7 @@ export async function POST(req: NextRequest) {
 
   // Beteendebaserad genrestatistik (lib/genreStats.ts) — fire-and-forget,
   // får aldrig blockera svepet.
-  void recordSwipeGenres({ userId: uid, tmdbId, mediaType, decision });
+  scheduleSwipeGenres({ userId: uid, tmdbId, mediaType, decision });
 
   // Lägg till i watchlist vid "like"
   if (decision === "like") {

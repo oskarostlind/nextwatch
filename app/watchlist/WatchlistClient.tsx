@@ -8,8 +8,20 @@ import Modal from '@/app/components/ui/Modal';
 import PosterImage from '@/app/components/ui/PosterImage';
 import WatchNowButton from '@/app/components/watch/WatchNowButton';
 import type { ShareItem } from '@/app/components/client/ShareTitleModal';
-import MediaFilters, { type MediaTypeFilter } from '@/app/components/discover/MediaFilters';
-import { Button, fieldClass } from '@/app/components/ui/kit';
+import {
+  RATED_SORT_OPTIONS,
+  WATCHLIST_SORT_OPTIONS,
+  type MediaTypeFilter,
+} from '@/app/components/discover/MediaFilters';
+import {
+  FilterChipRow,
+  FilterSheet,
+  TypeFilterRow,
+  keywordIdsUnderGenre,
+  useGenreChips,
+  type FilterChip,
+} from '@/app/components/discover/Filters';
+import { Button } from '@/app/components/ui/kit';
 import {
   bestWatchUrl,
   isPaidOnly,
@@ -112,6 +124,7 @@ export default function WatchlistClient({ items: initial }: { items?: WatchItem[
   const [ratedKeywordIds, setRatedKeywordIds] = useState<number[]>([]);
 
   const [imdbOpen, setImdbOpen] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
   const [shareItem, setShareItem] = useState<ShareItem | null>(null);
   const [rateFromWl, setRateFromWl] = useState<WatchItem | null>(null);
   const [rateWlSaving, setRateWlSaving] = useState(false);
@@ -228,6 +241,39 @@ export default function WatchlistClient({ items: initial }: { items?: WatchItem[
       setRated((cur) => [it, ...(cur ?? [])]);
     });
   }, [editing]);
+
+  // Filtret följer den aktiva fliken: Watchlist och Betyg har egna val.
+  const tf = useTranslations("filters");
+  const isWl = tab === 'watchlist';
+  const fType = isWl ? wlType : ratedType;
+  const fSort = isWl ? wlSort : ratedSort;
+  const fGenres = isWl ? wlGenres : ratedGenres;
+  const fKeywordIds = isWl ? wlKeywordIds : ratedKeywordIds;
+  const fDefaultSort = isWl ? 'addedAt' : 'userRating';
+  const fSortOptions = (isWl ? WATCHLIST_SORT_OPTIONS : RATED_SORT_OPTIONS).map((o) => ({
+    value: o.value as string,
+    label: tf(`sort.${o.labelKey}`),
+  }));
+  const setGenresFor = isWl ? setWlGenres : setRatedGenres;
+  const setKeywordIdsFor = isWl ? setWlKeywordIds : setRatedKeywordIds;
+  const fToggleGenre = (id: string) => {
+    const removing = fGenres.includes(id);
+    setGenresFor((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+    if (removing) {
+      // Teman under en borttagen genre ska inte ligga kvar osynligt.
+      const drop = keywordIdsUnderGenre(fType, id);
+      if (drop.size) setKeywordIdsFor((prev) => prev.filter((k) => !drop.has(k)));
+    }
+  };
+  const fToggleKeywordIds = (ids: number[]) => setKeywordIdsFor((prev) => toggleKeywordGroup(prev, ids));
+  const activeChips: FilterChip[] = useGenreChips(fType, fGenres, fKeywordIds, fToggleGenre, fToggleKeywordIds);
+  if (fSort !== fDefaultSort) {
+    activeChips.push({
+      key: 'sort',
+      label: fSortOptions.find((o) => o.value === fSort)?.label ?? fSort,
+      onRemove: () => (isWl ? setWlSort('addedAt') : setRatedSort('userRating')),
+    });
+  }
 
   const filtered = useMemo(() => {
     let list = items.filter((it) => it.tmdbType === wlType);
@@ -407,62 +453,35 @@ export default function WatchlistClient({ items: initial }: { items?: WatchItem[
         ))}
       </div>
 
-      {(tab === 'watchlist' || tab === 'ratings') && (
-        <div className="mb-3 flex justify-end">
-          <Button variant="secondary" onClick={() => setImdbOpen(true)}>
-            {t("importImdb")}
-          </Button>
-        </div>
-      )}
-
-      {tab === 'watchlist' ? (
-        <MediaFilters
-          type={wlType}
-          onTypeChange={(t) => {
-            setWlType(t);
+      <TypeFilterRow
+        type={fType}
+        onTypeChange={(next) => {
+          if (tab === 'watchlist') {
+            setWlType(next);
             setWlGenres([]);
             setWlKeywordIds([]);
-          }}
-          sort={wlSort}
-          onSortChange={setWlSort}
-          genres={wlGenres}
-          onToggleGenre={(id) =>
-            setWlGenres((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
-          }
-          keywordIds={wlKeywordIds}
-          onToggleKeywordIds={(ids) => setWlKeywordIds((prev) => toggleKeywordGroup(prev, ids))}
-          mode="watchlist"
-          layoutId="watchlist-type"
-        />
-      ) : (
-        <MediaFilters
-          type={ratedType}
-          onTypeChange={(t) => {
-            setRatedType(t);
+          } else {
+            setRatedType(next);
             setRatedGenres([]);
             setRatedKeywordIds([]);
-          }}
-          sort={ratedSort}
-          onSortChange={setRatedSort}
-          genres={ratedGenres}
-          onToggleGenre={(id) =>
-            setRatedGenres((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
           }
-          keywordIds={ratedKeywordIds}
-          onToggleKeywordIds={(ids) => setRatedKeywordIds((prev) => toggleKeywordGroup(prev, ids))}
-          mode="rated"
-          layoutId="ratings-type"
-        />
-      )}
+        }}
+        activeCount={activeChips.length}
+        onOpenFilter={() => setFilterOpen(true)}
+      />
 
-      <div className="mb-4">
+      <div className="mb-3 flex items-center gap-2 rounded-xl border border-white/10 bg-black/40 px-3 transition focus-within:ring-2 focus-within:ring-cyan-500/40">
+        <Search className="h-4 w-4 shrink-0 text-neutral-500" aria-hidden />
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder={t("searchPlaceholder")}
-          className={`${fieldClass} text-sm`}
+          aria-label={t("searchPlaceholder")}
+          className="min-w-0 flex-1 bg-transparent py-3 text-sm text-white outline-none placeholder:text-neutral-500"
         />
       </div>
+
+      <FilterChipRow chips={activeChips} />
 
       {tab === 'ratings' ? (
         ratedLoading ? (
@@ -772,6 +791,43 @@ export default function WatchlistClient({ items: initial }: { items?: WatchItem[
       />
 
       <ShareTitleModal open={shareItem !== null} item={shareItem} onClose={() => setShareItem(null)} />
+
+      <FilterSheet
+        open={filterOpen}
+        onClose={() => setFilterOpen(false)}
+        type={fType}
+        sortOptions={fSortOptions}
+        sort={fSort}
+        onSortChange={(v) => (tab === 'watchlist' ? setWlSort(v) : setRatedSort(v))}
+        genres={fGenres}
+        onToggleGenre={fToggleGenre}
+        keywordIds={fKeywordIds}
+        onToggleKeywordIds={fToggleKeywordIds}
+        onClear={() => {
+          if (tab === 'watchlist') {
+            setWlGenres([]);
+            setWlKeywordIds([]);
+            setWlSort('addedAt');
+          } else {
+            setRatedGenres([]);
+            setRatedKeywordIds([]);
+            setRatedSort('userRating');
+          }
+        }}
+        footer={
+          <section className="border-t border-white/10 pt-4">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setFilterOpen(false);
+                setImdbOpen(true);
+              }}
+            >
+              {t("importImdb")}
+            </Button>
+          </section>
+        }
+      />
 
       <ImdbImportModal
         open={imdbOpen}

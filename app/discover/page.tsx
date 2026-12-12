@@ -2,11 +2,17 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { Bookmark, BookmarkCheck, Search, Send, SlidersHorizontal, Star, X } from "lucide-react";
-import { PageHeader, Button, Note, SegmentedTabs } from "../components/ui/kit";
-import { MOVIE_GENRES, TV_GENRES, type MediaTypeFilter } from "../components/discover/MediaFilters";
-import DiscoverFilterSheet, { sortKeyOf, sortValueOf } from "../components/discover/DiscoverFilterSheet";
-import { SUBGENRES } from "@/lib/subgenres";
+import { Bookmark, BookmarkCheck, Search, Send, Star, X } from "lucide-react";
+import { PageHeader, Button, Note } from "../components/ui/kit";
+import { type MediaTypeFilter } from "../components/discover/MediaFilters";
+import {
+  FilterChipRow,
+  FilterSheet,
+  TypeFilterRow,
+  keywordIdsUnderGenre,
+  useGenreChips,
+  type FilterChip,
+} from "../components/discover/Filters";
 import type { ShareItem } from "../components/client/ShareTitleModal";
 import PosterImage from "../components/ui/PosterImage";
 import { PosterGridSkeleton } from "../components/ui/Skeletons";
@@ -19,6 +25,20 @@ import { useTranslations } from "next-intl";
 
 // Modalerna renderas bara bakom booleskt state — håll dem utanför
 // förstaladdningens bundle. ssr:false: rena klientkomponenter.
+type DiscoverSortKey = "popular" | "topRated" | "newest";
+
+function sortKeyOf(sort: string): DiscoverSortKey {
+  if (sort === "vote_average.desc") return "topRated";
+  if (sort === "primary_release_date.desc" || sort === "first_air_date.desc") return "newest";
+  return "popular";
+}
+
+function sortValueOf(key: DiscoverSortKey, type: MediaTypeFilter): string {
+  if (key === "topRated") return "vote_average.desc";
+  if (key === "newest") return type === "tv" ? "first_air_date.desc" : "primary_release_date.desc";
+  return "popularity.desc";
+}
+
 const RatingModal = dynamic(() => import("../components/client/RatingModal"), { ssr: false });
 const ShareTitleModal = dynamic(() => import("../components/client/ShareTitleModal"), { ssr: false });
 const Modal = dynamic(() => import("../components/ui/Modal"), { ssr: false });
@@ -78,8 +98,6 @@ function searchHitToItem(hit: SearchHit, mediaType: MediaTypeFilter): Item {
 export default function DiscoverPage() {
   const t = useTranslations("discover");
   const tf = useTranslations("filters");
-  const tg = useTranslations("genres");
-  const tsg = useTranslations("subgenres");
   const [type, setType] = useState<MediaTypeFilter>("movie");
   const [sort, setSort] = useState("popularity.desc");
   const [genres, setGenres] = useState<string[]>([]);
@@ -232,17 +250,7 @@ export default function DiscoverPage() {
   }, [debouncedQ, type]);
 
   // Valda filter som chips under sökfältet (personerna ligger i själva fältet).
-  const genreList = type === "movie" ? MOVIE_GENRES : TV_GENRES;
-  const activeChips: { key: string; label: string; onRemove: () => void }[] = [];
-  for (const [id, label] of genreList) {
-    if (!genres.includes(id)) continue;
-    activeChips.push({ key: `g${id}`, label: tg(label), onRemove: () => toggleGenre(id) });
-    for (const sub of SUBGENRES[label] ?? []) {
-      if (sub.keywordIds.length && sub.keywordIds.every((k) => keywordIds.includes(k))) {
-        activeChips.push({ key: `k${id}-${sub.label}`, label: tsg(sub.label), onRemove: () => toggleKeywordIds(sub.keywordIds) });
-      }
-    }
-  }
+  const activeChips: FilterChip[] = useGenreChips(type, genres, keywordIds, toggleGenre, toggleKeywordIds);
   if (sortKeyOf(sort) !== "popular") {
     activeChips.push({
       key: "sort",
@@ -264,8 +272,7 @@ export default function DiscoverPage() {
     setGenres((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
     if (removing) {
       // Teman under en borttagen genre ska inte ligga kvar osynligt.
-      const label = genreList.find(([gid]) => gid === id)?.[1];
-      const drop = new Set((label ? SUBGENRES[label] ?? [] : []).flatMap((x) => x.keywordIds));
+      const drop = keywordIdsUnderGenre(type, id);
       if (drop.size) setKeywordIds((prev) => prev.filter((k) => !drop.has(k)));
     }
   }
@@ -419,42 +426,19 @@ export default function DiscoverPage() {
       <div ref={topRef} />
       <PageHeader eyebrow={t("eyebrow")} title={t("title")} subtitle={t("subtitle")} />
 
-      <div className="mb-3 flex items-center gap-2">
-        <div className="min-w-0 flex-1">
-          <SegmentedTabs
-            tabs={[
-              { id: "movie" as MediaTypeFilter, label: tf("movies") },
-              { id: "tv" as MediaTypeFilter, label: tf("series") },
-            ]}
-            value={type}
-            onChange={(next) => {
-              setType(next);
-              setPage(1);
-              setGenres([]);
-              setKeywordIds([]);
-              // "Nyast" heter olika fält för film och serie i TMDB.
-              setSort((s) => sortValueOf(sortKeyOf(s), next));
-            }}
-          />
-        </div>
-        <button
-          type="button"
-          onClick={() => setFilterOpen(true)}
-          className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2.5 text-sm font-semibold transition ${
-            activeFilterCount > 0
-              ? "border-cyan-500/50 bg-cyan-500/10 text-cyan-100"
-              : "border-white/10 bg-black/40 text-neutral-200 hover:bg-white/5"
-          }`}
-        >
-          <SlidersHorizontal className="h-4 w-4" aria-hidden />
-          {t("filter")}
-          {activeFilterCount > 0 && (
-            <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-cyan-400 px-1 text-[11px] font-bold text-black">
-              {activeFilterCount}
-            </span>
-          )}
-        </button>
-      </div>
+      <TypeFilterRow
+        type={type}
+        onTypeChange={(next) => {
+          setType(next);
+          setPage(1);
+          setGenres([]);
+          setKeywordIds([]);
+          // "Nyast" heter olika fält för film och serie i TMDB.
+          setSort((s) => sortValueOf(sortKeyOf(s), next));
+        }}
+        activeCount={activeFilterCount}
+        onOpenFilter={() => setFilterOpen(true)}
+      />
 
       <div className="mb-3">
         {/* Ett fält för både titlar och personer. Valda personer blir chips i fältet. */}
@@ -500,26 +484,7 @@ export default function DiscoverPage() {
         </div>
       </div>
 
-      {activeChips.length > 0 && (
-        <div className="-mx-4 mb-4 flex gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {activeChips.map((c) => (
-            <span
-              key={c.key}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-cyan-500/40 bg-cyan-500/10 py-1 pl-3 pr-1 text-[13px] font-semibold text-cyan-50"
-            >
-              {c.label}
-              <button
-                type="button"
-                aria-label={t("removeFilter", { name: c.label })}
-                onClick={c.onRemove}
-                className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-white/10 transition hover:bg-white/20"
-              >
-                <X className="h-3 w-3" aria-hidden />
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
+      <FilterChipRow chips={activeChips} />
 
       {isSearching && personHits.length > 0 && (
         <div className="mb-4">
@@ -654,10 +619,14 @@ export default function DiscoverPage() {
         )}
       </Modal>
 
-      <DiscoverFilterSheet
+      <FilterSheet
         open={filterOpen}
         onClose={() => setFilterOpen(false)}
         type={type}
+        sortOptions={(["popular", "topRated", "newest"] as const).map((k) => ({
+          value: sortValueOf(k, type),
+          label: tf(`sort.${k}`),
+        }))}
         sort={sort}
         onSortChange={(v) => {
           setPage(1);

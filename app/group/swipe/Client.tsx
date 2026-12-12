@@ -1,7 +1,7 @@
 // app/group/swipe/Client.tsx
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import GroupBar from "./GroupBar";
@@ -24,12 +24,21 @@ export default function Client({ initialCode = null }: Props) {
   // flik/enhet — hoppa tillbaka till solo-swipe direkt i stället för att sitta
   // fast i gruppläget tills sidan laddas om manuellt. Rör inte deep-link-flödet
   // (?code= utan egen cookie) — det är en separat funktion.
+  //
+  // refresh() och inte replace("/swipe"): vi står redan på /swipe, så replace
+  // serverades ur router-cachen (staleTimes.dynamic) med samma gamla
+  // grupp-RSC — efter "Lämna" visade hemfliken "Grupp: KOD" tills sidan
+  // laddades om. refresh() frågar servern, som ser att nw_group är borta.
+  // En gång per montering, så en kvarliggande cookie aldrig ger en loop.
   const social = useSocial();
+  const refreshed = useRef(false);
   useEffect(() => {
     if (!fromInitial) return;
     if (!social.membersReady) return;
     if (social.groupCode === fromInitial) return;
-    router.replace("/swipe");
+    if (refreshed.current) return;
+    refreshed.current = true;
+    router.refresh();
   }, [fromInitial, social.membersReady, social.groupCode, router]);
 
   return (

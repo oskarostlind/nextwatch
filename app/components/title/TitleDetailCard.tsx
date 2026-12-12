@@ -112,7 +112,9 @@ export default function TitleDetailCard({
     [providers, item.title, showPaidOptions]
   );
 
-  const vote = item.voteAverage ?? fetchedVote;
+  // 0 = inga röster ännu, inte ett betyg på noll.
+  const rawVote = item.voteAverage ?? fetchedVote;
+  const vote = rawVote ? rawVote : null;
 
   return (
     <div className="flex flex-col gap-4 md:flex-row">

@@ -108,7 +108,15 @@ export default function HintSheet({
       setSpot(null);
       return;
     }
-    setSpot(measure(document.querySelector(`[data-tour="${targetSelector}"]`)));
+    const next = measure(document.querySelector(`[data-tour="${targetSelector}"]`));
+    // Samma ruta som förut → ingen ny render (pollningen nedan kör ofta).
+    setSpot((prev) =>
+      prev && next &&
+      Math.abs(prev.top - next.top) < 1 && Math.abs(prev.left - next.left) < 1 &&
+      Math.abs(prev.width - next.width) < 1 && Math.abs(prev.height - next.height) < 1
+        ? prev
+        : next,
+    );
   }, [targetSelector]);
 
   useEffect(() => setMounted(true), []);
@@ -138,10 +146,17 @@ export default function HintSheet({
     window.addEventListener("scroll", onChange, true);
     // Layouten sätter sig ofta en tick efter mount (bilder, fonter, flikpiller).
     const raf = window.requestAnimationFrame(onChange);
+    // …och ibland betydligt senare: på gruppfliken laddas medlemslistan och
+    // väntande inbjudningar in EFTER att steget visats, så ringen runt
+    // "Bjud in fler" hamnade över medlemsraden. Varken resize eller scroll
+    // fyrar då (innehållet växer inuti appens egen scrollyta), så mät om
+    // lätt med jämna mellanrum så länge steget visas.
+    const poll = window.setInterval(onChange, 300);
     return () => {
       window.removeEventListener("resize", onChange);
       window.removeEventListener("scroll", onChange, true);
       window.cancelAnimationFrame(raf);
+      window.clearInterval(poll);
     };
   }, [reposition]);
 

@@ -131,7 +131,7 @@ export default function DiscoverPage() {
   const [userRatings, setUserRatings] = useState<Record<string, number>>({});
   // Titlar sparade i watchlisten under den här sessionen (nyckel mediaType_id).
   const [savedKeys, setSavedKeys] = useState<Record<string, true>>({});
-  const [savingKey, setSavingKey] = useState<string | null>(null);
+  const [savingKeys, setSavingKeys] = useState<Record<string, true>>({});
 
   const isSearching = debouncedQ.trim().length >= 2;
 
@@ -251,8 +251,8 @@ export default function DiscoverPage() {
   // idempotent — en redan sparad titel ger bara ok tillbaka.
   async function addToWatchlist(it: Item) {
     const key = `${it.mediaType}_${it.id}`;
-    if (savedKeys[key] || savingKey === key) return;
-    setSavingKey(key);
+    if (savedKeys[key] || savingKeys[key]) return;
+    setSavingKeys((prev) => ({ ...prev, [key]: true }));
     try {
       const res = await fetch("/api/watchlist/like", {
         method: "POST",
@@ -271,7 +271,11 @@ export default function DiscoverPage() {
     } catch {
       setErr(t("watchlistFailed"));
     } finally {
-      setSavingKey(null);
+      setSavingKeys((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
     }
   }
 
@@ -364,7 +368,7 @@ export default function DiscoverPage() {
         <button
           type="button"
           aria-label={savedKeys[key] ? t("inWatchlist") : t("addToWatchlist")}
-          disabled={Boolean(savedKeys[key]) || savingKey === key}
+          disabled={Boolean(savedKeys[key]) || Boolean(savingKeys[key])}
           onClick={(e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -565,7 +569,7 @@ export default function DiscoverPage() {
                   return (
                     <button
                       type="button"
-                      disabled={saved || savingKey === key}
+                      disabled={saved || Boolean(savingKeys[key])}
                       onClick={() => void addToWatchlist(active)}
                       className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition disabled:cursor-default ${
                         saved

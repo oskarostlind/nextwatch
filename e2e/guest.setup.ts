@@ -33,7 +33,7 @@ setup("skapa gäst", async ({ browser }) => {
     `previewn svarar inte med appen (status ${res?.status()}, ${contentType}, url ${page.url()}). ` +
       (BYPASS_SECRET
         ? "Stämmer VERCEL_AUTOMATION_BYPASS_SECRET med Vercels Protection Bypass for Automation?"
-        : "VERCEL_AUTOMATION_BYPASS_SECRET saknas — previewn är SSO-skyddad."),
+        : "Previewn verkar SSO-skyddad — stäng av Deployment Protection eller sätt VERCEL_AUTOMATION_BYPASS_SECRET."),
   ).toBe(true);
   // Rätt bygge? CI skickar med PR-commitens sha.
   const expectSha = process.env.E2E_EXPECT_SHA;

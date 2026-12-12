@@ -1,10 +1,10 @@
 # E2E-sviten (Playwright) mot Vercel-previewn för varje PR.
 #
 # Vercel skapar en GitHub-deployment per preview; när den är klar
-# (deployment_status = success) körs sviten mot previewns URL. Previewn är
-# SSO-skyddad, så Vercels "Protection Bypass for Automation" krävs:
-#   Repo-secret VERCEL_AUTOMATION_BYPASS_SECRET = värdet från Vercel →
-#   Project Settings → Deployment Protection → Protection Bypass for Automation.
+# (deployment_status = success) körs sviten mot previewns URL. Previews är
+# inte längre SSO-skyddade (avstängt 2026-12-12). Slås skyddet på igen: lägg
+# Vercels "Protection Bypass for Automation" i repo-secreten
+# VERCEL_AUTOMATION_BYPASS_SECRET så används den automatiskt.
 #
 # Previews delar databas med produktionen: sviten skapar EN gäst, rör bara den
 # och raderar den efteråt (se e2e/env.ts).

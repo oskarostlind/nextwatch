@@ -116,7 +116,15 @@ export function TitleCreditsBlock({
       {credits.cast.length > 0 && (
         <div className={credits.directors.length > 0 ? "mt-3" : ""}>
           <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-widest text-cyan-400/80">{t("cast")}</p>
-          <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {/* compact (swipe-/matchkortet): radbryt i stället för sidledes
+              scroll — en sidledes scrollyta åt upp swipen på kortet. */}
+          <div
+            className={
+              compact
+                ? "-mx-1 flex flex-wrap gap-1.5 px-1 pb-1"
+                : "-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            }
+          >
             {credits.cast.map((c: CastMember) => (
               <button
                 key={c.id}

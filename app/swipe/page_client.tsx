@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -11,6 +11,7 @@ import {
   motion,
   motionValue,
   useAnimation,
+  useDragControls,
   useMotionValue,
   useTransform,
   type AnimationPlaybackControls,
@@ -1294,6 +1295,9 @@ const DeckCard = memo(function DeckCard({
   const scale = d === 0 ? 1 : d === 1 ? 0.95 : 0.9;
   const shiftY = d === 0 ? 0 : d === 1 ? 10 : 20;
   const z = leaving ? 20 : d === 0 ? 10 : d === 1 ? 9 : 8;
+  // Baksidan startar draget själv när fingret rör sig i sidled (se BackScroll).
+  const dragControls = useDragControls();
+  const startDrag = useCallback((e: PointerEvent) => dragControls.start(e), [dragControls]);
   const style = top
     ? { x: top.x, y: top.y, rotate: top.rotate, zIndex: z }
     : leaving
@@ -1306,6 +1310,7 @@ const DeckCard = memo(function DeckCard({
       style={style}
       animate={top ? top.controls : undefined}
       drag={Boolean(top)}
+      dragControls={dragControls}
       // INGA dragConstraints och ingen momentum. Med nollstora constraints startade
       // framer-motion en EGEN inertia-animation mot (0,0) i samma ögonblick fingret
       // släpptes, medan vårt onDragEnd körs en bildruta senare (frame.postRender) —
@@ -1324,15 +1329,17 @@ const DeckCard = memo(function DeckCard({
         animate={{ scale, y: shiftY }}
         transition={{ type: "spring", stiffness: 380, damping: 32 }}
       >
-        <StaticCard
-          card={card}
-          flipped={top?.flipped ?? false}
-          interactive={Boolean(top)}
-          onFlip={top?.onFlip ?? noop}
-          onShare={top?.onShare}
-          dockInset
-          services={services}
-        />
+        <CardDragContext.Provider value={top ? startDrag : null}>
+          <StaticCard
+            card={card}
+            flipped={top?.flipped ?? false}
+            interactive={Boolean(top)}
+            onFlip={top?.onFlip ?? noop}
+            onShare={top?.onShare}
+            dockInset
+            services={services}
+          />
+        </CardDragContext.Provider>
         <div
           aria-hidden
           className="pointer-events-none absolute inset-0 rounded-2xl bg-black transition-opacity duration-200"
@@ -1466,11 +1473,17 @@ export function StaticCard({
         className={`relative h-full max-h-full w-full min-h-0 rounded-2xl border border-white/15 bg-black shadow-xl transition-transform duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)] [transform-style:preserve-3d] ${interactive ? "will-change-transform" : ""}`}
         style={{ transform: flipped ? "rotateY(180deg)" : "rotateY(0deg)" }}
       >
-        <div className="absolute inset-0 [backface-visibility:hidden]">
+        {/* Den dolda sidan tar inga tryck. WebKit träffstestar baksidan trots
+            backface-visibility:hidden, så ett drag på framsidan kunde landa i
+            baksidans rollista (sidledes scroll → pointercancel → kortet
+            fjädrade tillbaka) eller i BackScroll (draget stoppades helt). */}
+        <div className={`absolute inset-0 [backface-visibility:hidden] ${flipped ? "pointer-events-none" : ""}`}>
           <Front card={card} flipped={flipped} dockInset={dockInset} services={services} />
         </div>
         {showBack ? (
-          <div className="absolute inset-0 rotate-y-180 [backface-visibility:hidden] [transform:rotateY(180deg)]">
+          <div
+            className={`absolute inset-0 rotate-y-180 [backface-visibility:hidden] [transform:rotateY(180deg)] ${flipped ? "" : "pointer-events-none"}`}
+          >
             <Back card={card} onShare={onShare} dockInset={dockInset} />
           </div>
         ) : null}
@@ -1704,23 +1717,65 @@ function Front({
 }
 
 /**
+ * Startar drag på toppkortet från en pekarhändelse. Sätts av kortets dragbara
+ * motion.div (DeckCard, gruppleken); null = inget dragbart kort runt omkring.
+ */
+export const CardDragContext = createContext<((e: PointerEvent) => void) | null>(null);
+
+/**
  * Baksidans scrollyta. Kortet ligger i en dragbar motion.div med touch-none, så
  * utan det här går baksidan inte att scrolla på mobilen: framer-motion tar
- * pekaren och kortet dras i stället. När innehållet faktiskt är högre än ytan
- * stoppas pointerdown här (nativt, före framer-motions lyssnare på förfadern)
- * och touch-pan-y släpper igenom vertikal scroll. Får allt plats beter sig
- * ytan som förut — man kan swipa kortet var som helst.
+ * pekaren och kortet dras i stället. När innehållet är högre än ytan stoppas
+ * pointerdown här (nativt, före framer-motions lyssnare på förfadern) och
+ * touch-pan-y släpper igenom vertikal scroll. Rör sig fingret i stället mest i
+ * sidled startas kortets drag härifrån (CardDragContext), och touchmove
+ * blockeras så att ytan inte börjar scrolla mitt i swipen — man kan alltså
+ * swipa var som helst på baksidan, även på rollistan (Oskar 2026-12-12).
+ * Får allt plats beter sig ytan som förut.
  */
 function BackScroll({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
+  const startDrag = useContext(CardDragContext);
+  const startDragRef = useRef(startDrag);
+  startDragRef.current = startDrag;
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    let origin: { id: number; x: number; y: number } | null = null;
+    let axis: "x" | "y" | null = null;
     const onDown = (e: PointerEvent) => {
-      if (el.scrollHeight > el.clientHeight + 1) e.stopPropagation();
+      if (el.scrollHeight <= el.clientHeight + 1) return;
+      e.stopPropagation();
+      origin = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      axis = null;
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!origin || axis || e.pointerId !== origin.id) return;
+      const dx = e.clientX - origin.x;
+      const dy = e.clientY - origin.y;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+      axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+      if (axis === "x") startDragRef.current?.(e);
+    };
+    const onEnd = () => {
+      origin = null;
+      axis = null;
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (axis === "x" && e.cancelable) e.preventDefault();
     };
     el.addEventListener("pointerdown", onDown);
-    return () => el.removeEventListener("pointerdown", onDown);
+    el.addEventListener("pointermove", onMove);
+    el.addEventListener("pointerup", onEnd);
+    el.addEventListener("pointercancel", onEnd);
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    return () => {
+      el.removeEventListener("pointerdown", onDown);
+      el.removeEventListener("pointermove", onMove);
+      el.removeEventListener("pointerup", onEnd);
+      el.removeEventListener("pointercancel", onEnd);
+      el.removeEventListener("touchmove", onTouchMove);
+    };
   }, []);
   return (
     // overscroll-contain: iOS studs-scroll ska stanna här och inte kedjas

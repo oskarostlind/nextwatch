@@ -12,7 +12,7 @@
 // (det gör bara like-vägen i /api/swipe/decide).
 
 import { prisma } from "@/lib/prisma";
-import { recordSwipeGenres } from "@/lib/genreStats";
+import { scheduleSwipeGenres } from "@/lib/genreStats";
 
 export type SwipeDecision = "like" | "dislike" | "skip" | "seen";
 
@@ -30,5 +30,5 @@ export async function saveSwipeDecision(opts: {
   });
   // Beteendebaserad genrestatistik (lib/genreStats.ts) — fire-and-forget.
   // seen/skip är neutrala och skriver ingenting.
-  void recordSwipeGenres({ userId, tmdbId, mediaType, decision });
+  scheduleSwipeGenres({ userId, tmdbId, mediaType, decision });
 }

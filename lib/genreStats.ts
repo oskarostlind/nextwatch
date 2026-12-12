@@ -18,13 +18,21 @@
 // då KAN läsningen flyttas till typad Prisma, men rå SQL fortsätter fungera
 // och behöver inte migreras.
 //
-// Uppdateringen är read-modify-write utan lås. Två parallella swipes kan i
-// värsta fall tappa en enstaka räkning — statistiken är en approximation för
-// viktning, inte bokföring, så det är ett medvetet val i stället för
-// transaktioner/jsonb-increments på varje svep.
+// Språk (sedan 2026-12-12): samma jsonb håller även originalspråk som
+// "lang:<iso-639-1>" → { p, n }. Benchmarken 2026-12-12 visade att TMDB:s
+// fandom-höga betyg för k-drama/anime fyllde serieleken hos en användare som
+// nobbar 85–87 % av dem. Språknycklarna räknas INTE in i genrernas underlag.
+//
+// Skrivningen är ATOMISK (en enda UPDATE som räknar upp i jsonb). Den gamla
+// read-modify-write-varianten tappade räkningar vid snabba svep och — värre —
+// skrev över HELA statistiken med ett enda svep när läsningen misslyckades
+// (loadGenreStats ger {} vid fel). Benchmarken 2026-12-12 hittade 103
+// observationer kvar av ~1 700 svep. Anropen schemaläggs med `after()` så
+// Vercel inte fryser funktionen innan skrivningen hunnit köras.
 
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
+import { after } from "next/server";
 import { tmdbGet } from "@/lib/tasteModel";
 
 export type GenreStat = { p: number; n: number };
@@ -41,11 +49,23 @@ const SMOOTHING = 4;
  */
 export const GENRE_STATS_FULL_TRUST_SAMPLE = 150;
 
+const LANG_PREFIX = "lang:";
+function isGenreKey(k: string): boolean {
+  return /^\d+$/.test(k);
+}
+function isLangKey(k: string): boolean {
+  return /^lang:[a-z]{2,3}$/.test(k);
+}
+export function langKey(lang: string | null | undefined): string | null {
+  const l = (lang ?? "").trim().toLowerCase();
+  return /^[a-z]{2,3}$/.test(l) ? LANG_PREFIX + l : null;
+}
+
 export function normalizeGenreStats(json: unknown): GenreStats {
   if (!json || typeof json !== "object" || Array.isArray(json)) return {};
   const out: GenreStats = {};
   for (const [k, v] of Object.entries(json as Record<string, unknown>)) {
-    if (!/^\d+$/.test(k) || !v || typeof v !== "object") continue;
+    if (!(isGenreKey(k) || isLangKey(k)) || !v || typeof v !== "object") continue;
     const p = Number((v as Record<string, unknown>).p);
     const n = Number((v as Record<string, unknown>).n);
     if (Number.isFinite(p) && Number.isFinite(n) && p >= 0 && n >= 0) {
@@ -69,7 +89,7 @@ export function mergeGenreStats(list: GenreStats[]): GenreStats {
 
 export function genreStatsSampleSize(stats: GenreStats): number {
   let total = 0;
-  for (const v of Object.values(stats)) total += v.p + v.n;
+  for (const [k, v] of Object.entries(stats)) if (isGenreKey(k)) total += v.p + v.n;
   return total;
 }
 
@@ -104,6 +124,40 @@ export function behavioralGenreScore(
  */
 export function behaviorBlend(stats: GenreStats): number {
   return Math.min(1, genreStatsSampleSize(stats) / GENRE_STATS_FULL_TRUST_SAMPLE);
+}
+
+/** Under så här många observationer för ett språk ger språket ingen signal. */
+const MIN_SAMPLE_PER_LANG = 12;
+/** Utjämning mot användarens snittandel positiva (pseudo-observationer). */
+const LANG_SMOOTHING = 10;
+
+/**
+ * Språkaffinitet i [−1, 1]: hur mycket användarens andel positiva för
+ * kandidatens originalspråk avviker från hens snitt över alla språk.
+ * RELATIVT snittet med flit — en storswipare som nobbar 70 % av allt ska inte
+ * få ett negativt värde på alla språk, bara på dem hen nobbar MER än vanligt.
+ * 0 när underlaget saknas, så nya användare påverkas inte.
+ */
+export function behavioralLanguageScore(
+  lang: string | null | undefined,
+  stats: GenreStats,
+): number {
+  const key = langKey(lang);
+  if (!key) return 0;
+  const s = stats[key];
+  if (!s || s.p + s.n < MIN_SAMPLE_PER_LANG) return 0;
+  let p = 0;
+  let t = 0;
+  for (const [k, v] of Object.entries(stats)) {
+    if (!isLangKey(k)) continue;
+    p += v.p;
+    t += v.p + v.n;
+  }
+  if (t < 50) return 0;
+  const base = p / t;
+  const rate = (s.p + LANG_SMOOTHING * base) / (s.p + s.n + LANG_SMOOTHING);
+  const rel = (rate - base) / Math.max(0.15, Math.min(base, 1 - base));
+  return Math.max(-1, Math.min(1, rel));
 }
 
 /* ---------------- Läsning (rå SQL, se filhuvudet) ---------------- */
@@ -155,22 +209,24 @@ export function verdictFromSwipe(
   return null;
 }
 
-type TMDBGenresOnly = { genres?: { id: number }[] };
+type TMDBGenresOnly = { genres?: { id: number }[]; original_language?: string };
 
-/**
- * Registrerar ett sveps genrer i användarens statistik. BEST EFFORT och tänkt
- * att anropas fire-and-forget (`void recordSwipeGenres(...)`) — ett misslyckat
- * TMDB-uppslag eller en tappad räkning får ALDRIG blockera eller fälla själva
- * svepet. Genreuppslaget går mot Next Data Cache (force-cache), så i praktiken
- * kostar det ett nätverksanrop bara första gången någon sveper titeln.
- */
-export async function recordSwipeGenres(opts: {
+type SwipeGenreInput = {
   userId: string;
   tmdbId: number;
   mediaType: "movie" | "tv";
   decision: string;
   rating?: number | null;
-}): Promise<void> {
+};
+
+/**
+ * Registrerar ett sveps genrer + originalspråk i användarens statistik. BEST
+ * EFFORT — ett misslyckat TMDB-uppslag eller en misslyckad skrivning får ALDRIG
+ * blockera eller fälla själva svepet. Genreuppslaget går mot Next Data Cache
+ * (force-cache), så det kostar ett nätverksanrop bara första gången någon
+ * sveper titeln. Anropa helst via scheduleSwipeGenres (efter svaret).
+ */
+export async function recordSwipeGenres(opts: SwipeGenreInput): Promise<void> {
   const verdict = verdictFromSwipe(opts.decision, opts.rating);
   if (!verdict) return;
   try {
@@ -179,24 +235,59 @@ export async function recordSwipeGenres(opts: {
       { language: "en-US" },
       "force-cache",
     );
-    const genreIds = (d.genres ?? [])
+    const keys = (d.genres ?? [])
       .map((g) => g.id)
-      .filter((id) => Number.isFinite(id));
-    if (genreIds.length === 0) return;
-
-    const stats = await loadGenreStats(opts.userId);
-    for (const id of genreIds) {
-      const prev = stats[String(id)] ?? { p: 0, n: 0 };
-      stats[String(id)] =
-        verdict === "pos" ? { ...prev, p: prev.p + 1 } : { ...prev, n: prev.n + 1 };
-    }
-
-    await prisma.$executeRaw`
-      UPDATE profiles
-      SET genre_stats = ${JSON.stringify(stats)}::jsonb
-      WHERE user_id = ${opts.userId}
-    `;
+      .filter((id) => Number.isFinite(id))
+      .map(String);
+    const lk = langKey(d.original_language);
+    if (lk) keys.push(lk);
+    if (keys.length === 0) return;
+    await incrementGenreStats(opts.userId, keys, verdict);
   } catch (err) {
     console.warn("[genreStats] uppdatering misslyckades:", err);
+  }
+}
+
+/**
+ * Räknar upp p eller n för varje nyckel i EN atomisk UPDATE. Underfrågan läser
+ * radens aktuella genre_stats inom samma UPDATE, och Postgres omvärderar den
+ * mot den senaste radversionen om ett parallellt svep hann före (READ
+ * COMMITTED) — inga tappade räkningar, och ett läsfel kan aldrig skriva över
+ * historiken.
+ */
+async function incrementGenreStats(
+  userId: string,
+  keys: string[],
+  verdict: "pos" | "neg",
+): Promise<void> {
+  const dp = verdict === "pos" ? 1 : 0;
+  const dn = verdict === "neg" ? 1 : 0;
+  await prisma.$executeRaw`
+    UPDATE profiles
+    SET genre_stats = COALESCE(genre_stats, '{}'::jsonb) || (
+      SELECT jsonb_object_agg(
+        k,
+        jsonb_build_object(
+          'p', COALESCE((genre_stats -> k ->> 'p')::int, 0) + ${dp}::int,
+          'n', COALESCE((genre_stats -> k ->> 'n')::int, 0) + ${dn}::int
+        )
+      )
+      FROM unnest(${keys}::text[]) AS k
+    )
+    WHERE user_id = ${userId}
+  `;
+}
+
+/**
+ * Schemalägger recordSwipeGenres att köras EFTER svaret med Next `after()`,
+ * så serverless-funktionen hålls vid liv tills skrivningen är klar (en ren
+ * `void promise` kunde frysas mitt i och tappas). Utanför en request (script,
+ * tester) faller den tillbaka på fire-and-forget.
+ */
+export function scheduleSwipeGenres(opts: SwipeGenreInput): void {
+  try {
+    after(() => recordSwipeGenres(opts));
+  } catch {
+    void recordSwipeGenres(opts);
   }
 }

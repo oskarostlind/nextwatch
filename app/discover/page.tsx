@@ -2,13 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { Bookmark, BookmarkCheck, Search, Send, Star } from "lucide-react";
+import { Bookmark, BookmarkCheck, Search, Send, Star, UserRound, X } from "lucide-react";
 import { PageHeader, Button, Note, fieldClass } from "../components/ui/kit";
 import MediaFilters, { type MediaTypeFilter } from "../components/discover/MediaFilters";
 import type { ShareItem } from "../components/client/ShareTitleModal";
 import PosterImage from "../components/ui/PosterImage";
 import { PosterGridSkeleton } from "../components/ui/Skeletons";
 import TitleDetailCard from "../components/title/TitleDetailCard";
+import PersonFilterSheet, { PersonAvatar } from "../components/discover/PersonFilterSheet";
+import type { PersonRef } from "@/lib/tmdbPeople";
 import { markTitleRated } from "@/lib/swipeDeckStore";
 import { toggleKeywordGroup } from "@/lib/subgenres";
 import { useTranslations } from "next-intl";
@@ -79,6 +81,10 @@ export default function DiscoverPage() {
   // Sub-genre-filtrering (TMDB keyword-id:n, se lib/subgenres.ts). Ephemer
   // UI-state — sparas inte, precis som resten av Discover-filtren.
   const [keywordIds, setKeywordIds] = useState<number[]>([]);
+  // Personfilter (skådis/regi), max 3 — alla måste vara med i titeln.
+  const [people, setPeople] = useState<PersonRef[]>([]);
+  const [personSheetOpen, setPersonSheetOpen] = useState(false);
+  const peopleKey = people.map((p) => p.id).join(",");
   const [page, setPage] = useState(1);
   // Sentinel högst upp i listan. scrollIntoView scrollar den container som
   // faktiskt scrollar (discover-mainen har egen overflow-y-auto) — så ett
@@ -124,6 +130,7 @@ export default function DiscoverPage() {
         });
         if (genres.length) qs.set("with_genres", genres.join(","));
         if (keywordIds.length) qs.set("with_keywords", keywordIds.join(","));
+        if (peopleKey) qs.set("with_people", peopleKey);
         const r = await fetch(`/api/tmdb/discover?${qs.toString()}`, { cache: "no-store" });
         const j = (await r.json()) as ApiOk | ApiErr;
         if (ignore) return;
@@ -138,7 +145,24 @@ export default function DiscoverPage() {
     return () => {
       ignore = true;
     };
-  }, [type, sort, genres, keywordIds, page]);
+  }, [type, sort, genres, keywordIds, peopleKey, page]);
+
+  // Djuplänk från filmkortet på andra sidor: /discover?person=ID&personName=…&type=…
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const id = Number(sp.get("person"));
+    if (!Number.isInteger(id) || id <= 0) return;
+    const t0 = sp.get("type");
+    if (t0 === "movie" || t0 === "tv") setType(t0);
+    setPeople([{ id, name: sp.get("personName") || "", profile: null }]);
+    // Rensa adressen så en omladdning inte låser filtret.
+    window.history.replaceState(null, "", window.location.pathname);
+  }, []);
+
+  const addPerson = useCallback((p: PersonRef) => {
+    setPage(1);
+    setPeople((prev) => (prev.some((x) => x.id === p.id) ? prev : [...prev, p].slice(-3)));
+  }, []);
 
   useEffect(() => {
     const needle = debouncedQ.trim();
@@ -356,6 +380,37 @@ export default function DiscoverPage() {
         layoutId="discover-type"
       />
 
+      <div className="-mt-1 mb-4 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setPersonSheetOpen(true)}
+          className="inline-flex items-center gap-1.5 rounded-full border border-cyan-500/50 bg-cyan-500/10 px-3.5 py-2 text-sm font-semibold text-cyan-100 transition hover:bg-cyan-500/20"
+        >
+          <UserRound className="h-4 w-4" aria-hidden />
+          {t("person")}
+        </button>
+        {people.map((p) => (
+          <span
+            key={p.id}
+            className="inline-flex items-center gap-2 rounded-full bg-white py-1 pl-1 pr-1.5 text-[13px] font-semibold text-black"
+          >
+            <PersonAvatar name={p.name || "?"} src={p.profile} size={26} />
+            {p.name}
+            <button
+              type="button"
+              aria-label={t("removePerson", { name: p.name })}
+              onClick={() => {
+                setPage(1);
+                setPeople((prev) => prev.filter((x) => x.id !== p.id));
+              }}
+              className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-black/10 transition hover:bg-black/20"
+            >
+              <X className="h-3 w-3" aria-hidden />
+            </button>
+          </span>
+        ))}
+      </div>
+
       <div className="mb-4">
         <input
           value={q}
@@ -438,9 +493,31 @@ export default function DiscoverPage() {
               closeModal();
               setShareItem(itemToShareItem(it));
             }}
+            onPerson={(p, mt) => {
+              closeModal();
+              setQ("");
+              if (mt !== type) {
+                setType(mt);
+                setGenres([]);
+                setKeywordIds([]);
+              }
+              setPage(1);
+              setPeople([p]);
+              scrollToTop();
+            }}
           />
         )}
       </Modal>
+
+      <PersonFilterSheet
+        open={personSheetOpen}
+        onClose={() => setPersonSheetOpen(false)}
+        onPick={(p) => {
+          setPersonSheetOpen(false);
+          setQ("");
+          addPerson(p);
+        }}
+      />
 
       <ShareTitleModal open={shareItem !== null} item={shareItem} onClose={() => setShareItem(null)} />
 

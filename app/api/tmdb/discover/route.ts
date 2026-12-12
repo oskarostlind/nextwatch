@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { prisma } from "../../../../lib/prisma";
 import { tmdbLanguageFromCookies } from "@/lib/tmdbLanguage";
 import { fillMissingRatings } from "@/lib/omdbRating";
+import { tvTitlesWithPeople } from "@/lib/tmdbPeople";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -69,6 +70,12 @@ export async function GET(req: Request) {
       .filter(Boolean)
       .join("|");
     const useMyProviders = url.searchParams.get("myProviders") === "1";
+    // Personfilter (skådis/regi): TMDB person-id:n, max 3. Alla måste vara med.
+    const withPeople = (url.searchParams.get("with_people") || "")
+      .split(",")
+      .map((s) => Number(s.trim()))
+      .filter((n) => Number.isInteger(n) && n > 0)
+      .slice(0, 3);
 
     // Default region/language; override från cookies (i första hand) eller profil
     let region = "SE";
@@ -97,6 +104,10 @@ export async function GET(req: Request) {
       }
     }
 
+    if (withPeople.length > 0 && type === "tv") {
+      return NextResponse.json(await tvPeoplePage(withPeople, language, sortBy, withGenres, page));
+    }
+
     const qs = new URLSearchParams({
       include_adult: "false",
       language,
@@ -108,8 +119,16 @@ export async function GET(req: Request) {
       watch_region: region,
     });
     if (withKeywords) qs.set("with_keywords", withKeywords);
+    if (withPeople.length > 0) {
+      // Komma = OCH i TMDB. Hela filmografin visas, inte bara det som streamas:
+      // den som filtrerar på en person vill se allt hen gjort, kortet visar var.
+      qs.set("with_people", withPeople.join(","));
+      qs.delete("with_watch_monetization_types");
+      qs.delete("watch_region");
+      if (sortBy === "vote_average.desc") qs.set("vote_count.gte", "50");
+    }
     const isHighestRated = sortBy === "vote_average.desc";
-    if (isHighestRated) {
+    if (isHighestRated && withPeople.length === 0) {
       // Hard eligibility floor: excludes near-zero-vote titles from TMDB's
       // result set entirely, so they never even occupy a page slot.
       qs.set("vote_count.gte", String(RANK_MIN_VOTES));
@@ -168,4 +187,42 @@ export async function GET(req: Request) {
     const msg = e instanceof Error ? e.message : String(e);
     return NextResponse.json({ ok: false, error: msg }, { status: 500 });
   }
+}
+
+const PAGE_SIZE = 20;
+
+/** Serier med valda personer (TMDB:s /discover/tv saknar with_people). */
+async function tvPeoplePage(
+  personIds: number[],
+  language: string,
+  sortBy: string,
+  withGenres: string,
+  page: number
+) {
+  const genres = withGenres
+    .split(",")
+    .map((g) => Number(g))
+    .filter((n) => Number.isInteger(n) && n > 0);
+  let list = await tvTitlesWithPeople(personIds, language);
+  if (genres.length) list = list.filter((t) => genres.every((g) => t.genre_ids.includes(g)));
+  if (sortBy === "vote_average.desc") {
+    list.sort(
+      (a, b) =>
+        weightedRating(b.vote_count ?? 0, b.vote_average ?? 0) - weightedRating(a.vote_count ?? 0, a.vote_average ?? 0)
+    );
+  } else if (sortBy.startsWith("first_air_date") || sortBy.startsWith("primary_release_date")) {
+    list.sort((a, b) => (b.first_air_date ?? "").localeCompare(a.first_air_date ?? ""));
+  } else {
+    list.sort((a, b) => b.popularity - a.popularity);
+  }
+  const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+  const items: Item[] = list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((t) => ({
+    id: t.id,
+    mediaType: "tv",
+    title: t.name,
+    posterPath: t.poster_path,
+    year: yearFrom(t.first_air_date),
+    voteAverage: (t.vote_count ?? 0) > 0 ? t.vote_average : null,
+  }));
+  return { ok: true, page, totalPages, items };
 }

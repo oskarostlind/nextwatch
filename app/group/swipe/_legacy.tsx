@@ -7,8 +7,9 @@
 // röster till /api/group/vote (+ /api/rate, watchlist på like).
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { motion, useAnimation, useMotionValue, useTransform } from "framer-motion";
+import { motion, useAnimation, useDragControls, useMotionValue, useTransform } from "framer-motion";
 import {
+  CardDragContext,
   StaticCard,
   fetchDetailsWithFallback,
   fetchWatchProviders,
@@ -128,6 +129,9 @@ export default function GroupSwipePage({ code }: { code: string }) {
   const [ratingSaving, setRatingSaving] = useState(false);
 
   const controls = useAnimation();
+  // Baksidan startar draget själv vid sidledes rörelse (BackScroll i page_client).
+  const dragControls = useDragControls();
+  const startCardDrag = useCallback((e: PointerEvent) => dragControls.start(e), [dragControls]);
 
   const x = useMotionValue(0);
   const y = useMotionValue(0);
@@ -489,6 +493,7 @@ export default function GroupSwipePage({ code }: { code: string }) {
                     style={{ x, y, rotate }}
                     animate={controls}
                     drag
+                    dragControls={dragControls}
                     // INGA dragConstraints och ingen momentum. Med nollstora constraints startade
                     // framer-motion en EGEN inertia-animation mot (0,0) i samma ögonblick fingret
                     // släpptes (VisualElementDragControls.stop -> startAnimation, min/max = 0 och
@@ -535,13 +540,15 @@ export default function GroupSwipePage({ code }: { code: string }) {
                       animate={{ scale: 1, y: 0 }}
                       transition={{ type: "spring", stiffness: 380, damping: 32 }}
                     >
-                      <StaticCard
-                        card={card}
-                        flipped={flippedId === card.id}
-                        interactive
-                        onFlip={() => setFlippedId((p) => (p === card.id ? null : card.id))}
-                        dockInset
-                      />
+                      <CardDragContext.Provider value={startCardDrag}>
+                        <StaticCard
+                          card={card}
+                          flipped={flippedId === card.id}
+                          interactive
+                          onFlip={() => setFlippedId((p) => (p === card.id ? null : card.id))}
+                          dockInset
+                        />
+                      </CardDragContext.Provider>
                     </motion.div>
 
                     <SwipeStampOverlays

@@ -97,6 +97,15 @@ export default function FilmChatModal({
   const [userRatings, setUserRatings] = useState<Record<string, number>>({});
   const [shareItem, setShareItem] = useState<ShareItem | null>(null);
 
+  // Stängs chatten (t.ex. Escape medan betygsarket är öppet) ska öppna ark
+  // inte ligga kvar och dyka upp igen nästa gång chatten öppnas.
+  useEffect(() => {
+    if (friendId !== null) return;
+    setDetailItem(null);
+    setRateTarget(null);
+    setShareItem(null);
+  }, [friendId]);
+
   const load = useCallback(() => {
     if (!friendId) return;
     void fetch(`/api/share/thread?friendId=${encodeURIComponent(friendId)}`, { cache: "no-store" })

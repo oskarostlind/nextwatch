@@ -11,23 +11,25 @@ let saved: { id: number; title: string } | null = null;
 
 test.describe("Watchlist", () => {
   test("bokmärket på Discover-kortet sparar titeln", async ({ page }) => {
-    const list = waitForApi(page, "/api/tmdb/discover", { type: "movie" });
+    // En känd titel via sökningen: Discovers topplista kan vara vad som helst
+    // (och titlar utan svensk översättning kan heta olika på olika sidor).
     await page.goto("/discover");
-    const j = (await (await list).json()) as { items: { id: number; title: string }[] };
-    // Hoppa över titlar som redan finns från filmkort-specen (Inception).
-    const item = j.items.find((x) => x.title !== "Inception");
-    expect(item, "Discover gav minst en titel").toBeTruthy();
-    saved = item!;
+    const res = waitForApi(page, "/api/tmdb/search", { q: "Interstellar" });
+    await page.getByRole("textbox", { name: t("discover.searchTitleOrPerson") }).fill("Interstellar");
+    const j = (await (await res).json()) as { results: { id: number; title?: string; name?: string }[] };
+    const hit = j.results.find((x) => (x.title ?? x.name) === "Interstellar");
+    expect(hit, "sökningen hittar Interstellar").toBeTruthy();
+    saved = { id: hit!.id, title: "Interstellar" };
 
-    const poster = page.getByTitle(saved.title, { exact: true });
+    const poster = page.getByTitle(saved.title, { exact: true }).first();
     await expect(poster).toBeVisible();
     const card = poster.locator("..");
 
     const req = waitForApi(page, "/api/watchlist/like", {}, "POST");
     await card.getByRole("button", { name: exact(t("discover.addToWatchlist")) }).click();
-    const res = await req;
-    expect(res.ok()).toBe(true);
-    expect(res.request().postDataJSON()).toMatchObject({ tmdbId: saved.id, mediaType: "movie" });
+    const like = await req;
+    expect(like.ok()).toBe(true);
+    expect(like.request().postDataJSON()).toMatchObject({ tmdbId: saved.id, mediaType: "movie" });
     await expect(card.getByRole("button", { name: exact(t("discover.inWatchlist")) })).toBeDisabled();
   });
 

@@ -1,7 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Image from "next/image";
+import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { Bookmark, BookmarkCheck, Search, Send, Star } from "lucide-react";
 import { PageHeader, Button, Note, fieldClass } from "../components/ui/kit";
@@ -9,15 +8,7 @@ import MediaFilters, { type MediaTypeFilter } from "../components/discover/Media
 import type { ShareItem } from "../components/client/ShareTitleModal";
 import PosterImage from "../components/ui/PosterImage";
 import { PosterGridSkeleton } from "../components/ui/Skeletons";
-import WatchNowButton from "../components/watch/WatchNowButton";
-import {
-  bestWatchUrl,
-  isPaidOnly,
-  providerGroupsFor,
-  providerWatchUrl,
-  type WatchProviders as Providers,
-} from "@/lib/watchLinks";
-import { useSwipeSettings } from "../components/client/SwipeSettingsProvider";
+import TitleDetailCard from "../components/title/TitleDetailCard";
 import { markTitleRated } from "@/lib/swipeDeckStore";
 import { toggleKeywordGroup } from "@/lib/subgenres";
 import { useTranslations } from "next-intl";
@@ -47,10 +38,6 @@ type SearchHit = {
 
 type ApiOk = { ok: true; page: number; totalPages: number; items: Item[] };
 type ApiErr = { ok: false; error: string };
-
-type ProvidersResp = { ok: boolean; region?: string; providers: Providers | null };
-
-type Detail = { overview?: string; voteAverage?: number | null };
 
 function fmtRating(v: number | null) {
   if (v == null) return "–";
@@ -84,21 +71,8 @@ function searchHitToItem(hit: SearchHit, mediaType: MediaTypeFilter): Item {
   };
 }
 
-async function fetchProviders(id: number, mediaType: "movie" | "tv"): Promise<ProvidersResp> {
-  const res = await fetch(`/api/tmdb/watch-providers?id=${id}&type=${mediaType}`, { cache: "no-store" });
-  return (await res.json()) as ProvidersResp;
-}
-
-async function fetchDetail(id: number, mediaType: "movie" | "tv"): Promise<Detail> {
-  const res = await fetch(`/api/watchlist/detail?id=${id}&type=${mediaType}`, { cache: "no-store" });
-  if (!res.ok) return {};
-  return (await res.json()) as Detail;
-}
-
 export default function DiscoverPage() {
   const t = useTranslations("discover");
-  const tw = useTranslations("watch");
-  const { showPaidOptions } = useSwipeSettings();
   const [type, setType] = useState<MediaTypeFilter>("movie");
   const [sort, setSort] = useState("popularity.desc");
   const [genres, setGenres] = useState<string[]>([]);
@@ -121,9 +95,6 @@ export default function DiscoverPage() {
   const [searchResults, setSearchResults] = useState<SearchHit[]>([]);
 
   const [active, setActive] = useState<Item | null>(null);
-  const [providers, setProviders] = useState<Providers | null>(null);
-  const [detail, setDetail] = useState<Detail>({});
-  const [modalLoading, setModalLoading] = useState(false);
 
   const [rateTarget, setRateTarget] = useState<Item | null>(null);
   const [shareItem, setShareItem] = useState<ShareItem | null>(null);
@@ -207,35 +178,8 @@ export default function DiscoverPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedQ, type]);
 
-  const openItem = useCallback(async (it: Item) => {
-    setActive(it);
-    setModalLoading(true);
-    try {
-      const [p, d] = await Promise.all([fetchProviders(it.id, it.mediaType), fetchDetail(it.id, it.mediaType)]);
-      setProviders(p.ok ? p.providers : null);
-      setDetail(d);
-    } finally {
-      setModalLoading(false);
-    }
-  }, []);
-
-  const closeModal = useCallback(() => {
-    setActive(null);
-    setProviders(null);
-    setDetail({});
-  }, []);
-
-  const providerGroups = useMemo(
-    () => providerGroupsFor(providers, showPaidOptions),
-    [providers, showPaidOptions]
-  );
-
-  const paidOnly = useMemo(() => isPaidOnly(providers, showPaidOptions), [providers, showPaidOptions]);
-
-  const watchUrl = useMemo(() => {
-    if (!active) return undefined;
-    return bestWatchUrl(providers, active.title, showPaidOptions);
-  }, [providers, active, showPaidOptions]);
+  const openItem = useCallback((it: Item) => setActive(it), []);
+  const closeModal = useCallback(() => setActive(null), []);
 
   function toggleGenre(id: string) {
     setPage(1);
@@ -471,146 +415,30 @@ export default function DiscoverPage() {
 
       <Modal open={Boolean(active)} onClose={closeModal} labelledBy="discover-modal-title">
         {active && (
-          <div className="flex flex-col gap-4 md:flex-row">
-            <div className="relative mx-auto h-[320px] w-[220px] shrink-0 overflow-hidden rounded-2xl md:mx-0">
-              {posterSrc(active.posterPath, "w500") ? (
-                <Image
-                  src={posterSrc(active.posterPath, "w500")!}
-                  alt={active.title}
-                  fill
-                  sizes="220px"
-                  className="object-cover"
-                />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center bg-neutral-800 p-4 text-center text-sm text-neutral-400">
-                  {active.title}
-                </div>
-              )}
-            </div>
-
-            <div className="min-w-0 flex-1">
-              <h2 id="discover-modal-title" className="text-xl font-bold text-white">
-                {active.title}
-                {active.year ? ` (${active.year})` : ""}
-              </h2>
-              <p className="mt-1 text-sm text-neutral-300">
-                {(() => {
-                  // Sökträffar och äldre klienter kan sakna betyget — då tar vi det ur detaljhämtningen.
-                  const v = active.voteAverage ?? detail.voteAverage ?? null;
-                  if (v != null) return t("ratingValue", { value: fmtRating(v) });
-                  return modalLoading ? "\u00a0" : t("noRating");
-                })()}
-              </p>
-
-              <p className="mt-3 text-sm leading-relaxed text-neutral-200">
-                {modalLoading ? t("loadingInfo") : detail.overview || t("noDescription")}
-              </p>
-
-              <div className="mt-4 space-y-3">
-                {providerGroups.length === 0 && !modalLoading && (
-                  <p className="text-sm text-neutral-400">
-                    {paidOnly ? tw("paidOnly") : t("noStreamingData")}
-                  </p>
-                )}
-                {providerGroups.map(({ labelKey, list }) => (
-                  <div key={labelKey}>
-                    <p className="mb-2 text-xs uppercase tracking-widest text-cyan-400/80">{tw(`group.${labelKey}`)}</p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {list.map((p) => {
-                        const href = providerWatchUrl(p.provider_name, active.title);
-                        const inner = (
-                          <>
-                            {p.logo_path && (
-                              <span className="relative inline-block h-5 w-5 overflow-hidden rounded">
-                                <Image
-                                  src={`https://image.tmdb.org/t/p/w92${p.logo_path}`}
-                                  alt={p.provider_name}
-                                  fill
-                                  sizes="20px"
-                                  className="object-contain"
-                                />
-                              </span>
-                            )}
-                            {p.provider_name}
-                          </>
-                        );
-                        const cls =
-                          "inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-sm text-neutral-200";
-                        return href ? (
-                          <a
-                            key={p.provider_name}
-                            href={href}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className={`${cls} transition hover:border-cyan-400/40 hover:bg-cyan-400/10`}
-                            title={t("openProvider", { provider: p.provider_name })}
-                          >
-                            {inner}
-                          </a>
-                        ) : (
-                          <span key={p.provider_name} className={cls} title={p.provider_name}>
-                            {inner}
-                          </span>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="mt-5 flex flex-wrap gap-2">
-                <WatchNowButton
-                  url={watchUrl}
-                  follow={modalLoading ? undefined : { tmdbId: active.id, mediaType: active.mediaType, title: active.title }}
-                />
-                {(() => {
-                  const key = `${active.mediaType}_${active.id}`;
-                  const saved = Boolean(savedKeys[key]);
-                  return (
-                    <button
-                      type="button"
-                      disabled={saved || Boolean(savingKeys[key])}
-                      onClick={() => void addToWatchlist(active)}
-                      className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition disabled:cursor-default ${
-                        saved
-                          ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-300"
-                          : "border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-60"
-                      }`}
-                    >
-                      {saved ? <BookmarkCheck className="h-4 w-4" /> : <Bookmark className="h-4 w-4" />}
-                      {saved ? t("inWatchlist") : t("addToWatchlist")}
-                    </button>
-                  );
-                })()}
-                <button
-                  type="button"
-                  onClick={() => {
-                    closeModal();
-                    setRateTarget(active);
-                  }}
-                  className="inline-flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-sm font-semibold text-amber-200 transition hover:bg-amber-500/20"
-                >
-                  <Star className="h-4 w-4" />
-                  Betygsätt
-                  {typeof userRatings[`${active.mediaType}_${active.id}`] === "number"
-                    ? ` (${userRatings[`${active.mediaType}_${active.id}`]}/10)`
-                    : ""}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const it = active;
-                    closeModal();
-                    setShareItem(itemToShareItem(it));
-                  }}
-                  className="inline-flex items-center gap-2 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-4 py-2.5 text-sm font-semibold text-cyan-200 transition hover:bg-cyan-500/20"
-                >
-                  <Send className="h-4 w-4" />
-                  {t("tipFriend")}
-                </button>
-              </div>
-            </div>
-          </div>
+          <TitleDetailCard
+            item={{
+              tmdbId: active.id,
+              mediaType: active.mediaType,
+              title: active.title,
+              year: active.year,
+              poster: posterSrc(active.posterPath, "w500"),
+              voteAverage: active.voteAverage,
+            }}
+            headingId="discover-modal-title"
+            saved={Boolean(savedKeys[`${active.mediaType}_${active.id}`])}
+            saving={Boolean(savingKeys[`${active.mediaType}_${active.id}`])}
+            onSave={() => void addToWatchlist(active)}
+            userRating={userRatings[`${active.mediaType}_${active.id}`]}
+            onRate={() => {
+              closeModal();
+              setRateTarget(active);
+            }}
+            onShare={() => {
+              const it = active;
+              closeModal();
+              setShareItem(itemToShareItem(it));
+            }}
+          />
         )}
       </Modal>
 

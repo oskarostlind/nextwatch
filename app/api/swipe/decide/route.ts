@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import prisma from "../../../../lib/prisma";
 import { getSwipeAllowance, swipeLimitPayload } from "../../../../lib/swipeLimit";
 import { scheduleSwipeGenres } from "../../../../lib/genreStats";
+import { noteDislike } from "@/lib/dislikeMemory";
 import { apiMsg } from "@/lib/apiMessages";
 
 export const runtime = "nodejs";
@@ -40,6 +41,8 @@ export async function POST(req: NextRequest) {
   // Spara beslutet (upsert så upprepade swipes inte kraschar). rating rörs INTE:
   // att nolla den här raderade nysatta betyg i sett-flödet (race mot
   // /api/ratings/save) — betyget ägs av betygsflödena, svepet bara beslutet.
+  // "Aldrig" kontra "inte nu" (lib/dislikeMemory.ts) — räknas FÖRE upserten.
+  if (decision === "dislike") await noteDislike({ userId: uid, tmdbId, mediaType });
   await prisma.rating.upsert({
     where: { userId_tmdbId_mediaType: { userId: uid, tmdbId, mediaType } },
     update: { decision, decidedAt: new Date() },

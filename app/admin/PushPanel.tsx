@@ -75,6 +75,7 @@ const TYPE_LABEL: Record<string, string> = {
   friend_accepted: "Vän accepterad",
   share_received: "Tips från vän",
   admin_mail: "Admin-mejl",
+  admin_recs_health: "Admin-larm rekommendationer",
   time_sensitive_demo: "Tidskänslig (demo)",
 };
 

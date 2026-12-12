@@ -41,7 +41,8 @@ function verdict(decision, rating) {
   return null;
 }
 
-const genreCache = new Map(); // "movie_123" -> number[]
+// Sedan 2026-12-12 räknas även originalspråk ("lang:xx"), se lib/genreStats.ts.
+const genreCache = new Map(); // "movie_123" -> string[] (genre-id:n + ev. "lang:xx")
 async function genresOf(mediaType, tmdbId) {
   const key = `${mediaType}_${tmdbId}`;
   if (genreCache.has(key)) return genreCache.get(key);
@@ -50,7 +51,9 @@ async function genresOf(mediaType, tmdbId) {
       `https://api.themoviedb.org/3/${mediaType}/${tmdbId}?language=en-US`,
       { headers: { Authorization: `Bearer ${TOK}` } },
     );
-    const ids = r.ok ? ((await r.json()).genres ?? []).map((g) => g.id) : [];
+    const j = r.ok ? await r.json() : {};
+    const ids = (j.genres ?? []).map((g) => String(g.id));
+    if (/^[a-z]{2,3}$/.test(j.original_language ?? "")) ids.push(`lang:${j.original_language}`);
     genreCache.set(key, ids);
     return ids;
   } catch {
@@ -77,8 +80,8 @@ for (const { user_id } of users) {
         const v = verdict(r.decision, r.rating);
         if (!v) return;
         for (const gid of await genresOf(r.mediaType, r.tmdbId)) {
-          const prev = stats[String(gid)] ?? { p: 0, n: 0 };
-          stats[String(gid)] = v === "pos" ? { ...prev, p: prev.p + 1 } : { ...prev, n: prev.n + 1 };
+          const prev = stats[gid] ?? { p: 0, n: 0 };
+          stats[gid] = v === "pos" ? { ...prev, p: prev.p + 1 } : { ...prev, n: prev.n + 1 };
         }
       }),
     );

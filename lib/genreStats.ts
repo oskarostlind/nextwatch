@@ -144,17 +144,35 @@ export function behavioralLanguageScore(
 ): number {
   const key = langKey(lang);
   if (!key) return 0;
-  const s = stats[key];
-  if (!s || s.p + s.n < MIN_SAMPLE_PER_LANG) return 0;
   let p = 0;
   let t = 0;
+  let mainKey = "";
+  let mainT = -1;
   for (const [k, v] of Object.entries(stats)) {
     if (!isLangKey(k)) continue;
     p += v.p;
     t += v.p + v.n;
+    if (v.p + v.n > mainT) {
+      mainT = v.p + v.n;
+      mainKey = k;
+    }
   }
   if (t < 50) return 0;
   const base = p / t;
+  // För tunt underlag för just det här språket → använd summan av alla språk
+  // utom huvudspråket ("övriga"), så t.ex. kinesiska ärver signalen från
+  // koreanska/japanska hos den som nobbar icke-engelskt i stort.
+  let s = stats[key];
+  if ((!s || s.p + s.n < MIN_SAMPLE_PER_LANG) && key !== mainKey) {
+    const other = { p: 0, n: 0 };
+    for (const [k, v] of Object.entries(stats)) {
+      if (!isLangKey(k) || k === mainKey) continue;
+      other.p += v.p;
+      other.n += v.n;
+    }
+    s = other;
+  }
+  if (!s || s.p + s.n < MIN_SAMPLE_PER_LANG) return 0;
   const rate = (s.p + LANG_SMOOTHING * base) / (s.p + s.n + LANG_SMOOTHING);
   const rel = (rate - base) / Math.max(0.15, Math.min(base, 1 - base));
   return Math.max(-1, Math.min(1, rel));

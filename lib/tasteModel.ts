@@ -443,8 +443,10 @@ function asFavoriteItem(x: unknown): FavoriteItem | null {
 // för sig. Kostnaden är fler fetchFeatures-uppslag per lek; de går genom
 // force-cache + concurrency-grinden i lib/tmdbClient och löper parallellt
 // med discover-skanningen, så väggklockan påverkas marginellt.
-const SEED_CAP_POS_SOLO = 24;
-const SEED_CAP_NEG_SOLO = 12;
+// 2026-12-12: 24/12 räckte inte för storswipare (1 600+ signaler) — modellen
+// skilde inte krim/sitcom från tonårsdrama. Fler seeds = skarpare smak.
+const SEED_CAP_POS_SOLO = 60;
+const SEED_CAP_NEG_SOLO = 30;
 const SEED_CAP_POS_GROUP = 30;
 const SEED_CAP_NEG_GROUP = 10;
 

@@ -239,6 +239,9 @@ export default function PushRegistration() {
             } else if (type === "admin_mail") {
               // Inkommande mejl till nextwatch.se (app/api/email/inbound) — bara admin får den.
               window.location.href = "/admin?tab=mail";
+            } else if (type === "admin_recs_health") {
+              // Veckokontrollen av rekommendationerna larmar (lib/recsHealth.ts).
+              window.location.href = "/admin?tab=recs";
             } else if (type === "group_match" || type === "group_invite_accepted") {
               const code = data?.groupCode;
               window.location.href = code

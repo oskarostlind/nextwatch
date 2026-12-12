@@ -130,12 +130,12 @@ export function Chip({
 /**
  * Segmenterad pill-flikrad (vit aktiv pill, animerad).
  *
- * Pillen är EN absolut indikator som flyttas med CSS-transform, inte en
- * framer-motion layoutId-animation. layoutId-varianten kunde frysa mitt i
- * (iOS-WebView pausar requestAnimationFrame när appen/fliken somnar eller
- * vid flikbyte) och lämnade pillen över fel flik med osynlig text. En
- * CSS-transition landar alltid rätt. `layoutId` finns kvar i props för
- * bakåtkompatibilitet men används inte.
+ * Varje knapp har sin egen pill som tonas in/ut med CSS (opacity), i stället
+ * för en delad framer-motion layoutId-animation. layoutId-varianten kunde
+ * frysa mitt i (iOS-WebView pausar requestAnimationFrame) och lämnade pillen
+ * över fel flik med osynlig text. Pillen sitter i knappen, så den följer
+ * knappens faktiska bredd även när etiketterna är olika långa.
+ * `layoutId` finns kvar i props för bakåtkompatibilitet men används inte.
  */
 export function SegmentedTabs<T extends string>({
   tabs,
@@ -147,32 +147,31 @@ export function SegmentedTabs<T extends string>({
   onChange: (id: T) => void;
   layoutId?: string;
 }) {
-  const n = Math.max(1, tabs.length);
-  const idx = Math.max(0, tabs.findIndex((t) => t.id === value));
-  // p-1 = 4px padding, gap-1 = 4px mellan knapparna.
   return (
-    <div className="relative flex w-full items-center gap-1 rounded-full border border-white/10 bg-white/5 p-1">
-      <div
-        aria-hidden
-        className="pointer-events-none absolute bottom-1 left-1 top-1 rounded-full bg-white transition-transform duration-300 ease-out motion-reduce:transition-none"
-        style={{
-          width: `calc((100% - 8px - ${(n - 1) * 4}px) / ${n})`,
-          transform: `translateX(calc(${idx} * (100% + 4px)))`,
-        }}
-      />
-      {tabs.map((t) => (
-        <button
-          key={t.id}
-          type="button"
-          onClick={() => onChange(t.id)}
-          aria-pressed={value === t.id}
-          className="relative flex-1 rounded-full px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/40"
-        >
-          <span className={cx("relative z-10", value === t.id ? "text-black" : "text-white/60 hover:text-white")}>
-            {t.label}
-          </span>
-        </button>
-      ))}
+    <div className="flex w-full items-center gap-1 rounded-full border border-white/10 bg-white/5 p-1">
+      {tabs.map((t) => {
+        const active = value === t.id;
+        return (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => onChange(t.id)}
+            aria-pressed={active}
+            className="relative flex-1 rounded-full px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/40"
+          >
+            <span
+              aria-hidden
+              className={cx(
+                "pointer-events-none absolute inset-0 rounded-full bg-white transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none",
+                active ? "scale-100 opacity-100" : "scale-95 opacity-0"
+              )}
+            />
+            <span className={cx("relative z-10", active ? "text-black" : "text-white/60 hover:text-white")}>
+              {t.label}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }

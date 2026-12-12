@@ -276,7 +276,11 @@ export async function loadGenreStatsPerUser(userIds: string[]): Promise<GenreSta
     const rows = await prisma.$queryRaw<{ genre_stats: unknown }[]>`
       SELECT genre_stats FROM profiles WHERE user_id IN (${Prisma.join(userIds)})
     `;
-    return rows.map((r) => normalizeGenreStats(r.genre_stats));
+    const stats = rows.map((r) => normalizeGenreStats(r.genre_stats));
+    // Medlem utan profilrad = inga nej. Utan tom post skulle snittet bara
+    // räknas på de andra och stänga ute det hen kanske gillar.
+    while (stats.length < userIds.length) stats.push({});
+    return stats;
   } catch (err) {
     console.warn("[genreStats] medlemsläsning misslyckades:", err);
     return [];

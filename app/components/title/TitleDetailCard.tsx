@@ -13,7 +13,7 @@ import { Bookmark, BookmarkCheck, ChevronRight, Send, Star } from "lucide-react"
 import { useTranslations } from "next-intl";
 import WatchNowButton from "@/app/components/watch/WatchNowButton";
 import { useSwipeSettings } from "@/app/components/client/SwipeSettingsProvider";
-import { PersonAvatar } from "@/app/components/discover/PersonFilterSheet";
+import { PersonAvatar } from "@/app/components/title/PersonAvatar";
 import type { CastMember, PersonRef, TitleCredits } from "@/lib/tmdbPeople";
 import {
   bestWatchUrl,

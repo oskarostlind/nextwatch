@@ -2,15 +2,17 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { Bookmark, BookmarkCheck, Search, Send, Star, UserRound, X } from "lucide-react";
-import { PageHeader, Button, Note, fieldClass } from "../components/ui/kit";
-import MediaFilters, { type MediaTypeFilter } from "../components/discover/MediaFilters";
+import { Bookmark, BookmarkCheck, Search, Send, SlidersHorizontal, Star, X } from "lucide-react";
+import { PageHeader, Button, Note, SegmentedTabs } from "../components/ui/kit";
+import { MOVIE_GENRES, TV_GENRES, type MediaTypeFilter } from "../components/discover/MediaFilters";
+import DiscoverFilterSheet, { sortKeyOf, sortValueOf } from "../components/discover/DiscoverFilterSheet";
+import { SUBGENRES } from "@/lib/subgenres";
 import type { ShareItem } from "../components/client/ShareTitleModal";
 import PosterImage from "../components/ui/PosterImage";
 import { PosterGridSkeleton } from "../components/ui/Skeletons";
 import TitleDetailCard from "../components/title/TitleDetailCard";
-import PersonFilterSheet, { PersonAvatar } from "../components/discover/PersonFilterSheet";
-import type { PersonRef } from "@/lib/tmdbPeople";
+import { PersonAvatar } from "../components/title/PersonAvatar";
+import type { PersonHit, PersonRef } from "@/lib/tmdbPeople";
 import { markTitleRated } from "@/lib/swipeDeckStore";
 import { toggleKeywordGroup } from "@/lib/subgenres";
 import { useTranslations } from "next-intl";
@@ -75,6 +77,9 @@ function searchHitToItem(hit: SearchHit, mediaType: MediaTypeFilter): Item {
 
 export default function DiscoverPage() {
   const t = useTranslations("discover");
+  const tf = useTranslations("filters");
+  const tg = useTranslations("genres");
+  const tsg = useTranslations("subgenres");
   const [type, setType] = useState<MediaTypeFilter>("movie");
   const [sort, setSort] = useState("popularity.desc");
   const [genres, setGenres] = useState<string[]>([]);
@@ -83,8 +88,8 @@ export default function DiscoverPage() {
   const [keywordIds, setKeywordIds] = useState<number[]>([]);
   // Personfilter (skådis/regi), max 3 — alla måste vara med i titeln.
   const [people, setPeople] = useState<PersonRef[]>([]);
-  const [personSheetOpen, setPersonSheetOpen] = useState(false);
   const peopleKey = people.map((p) => p.id).join(",");
+  const [filterOpen, setFilterOpen] = useState(false);
   const [page, setPage] = useState(1);
   // Sentinel högst upp i listan. scrollIntoView scrollar den container som
   // faktiskt scrollar (discover-mainen har egen overflow-y-auto) — så ett
@@ -100,6 +105,8 @@ export default function DiscoverPage() {
   const [debouncedQ, setDebouncedQ] = useState("");
   const [searchBusy, setSearchBusy] = useState(false);
   const [searchResults, setSearchResults] = useState<SearchHit[]>([]);
+  // Personträffar för samma sökord (skådis/regi) — visas ovanför titlarna.
+  const [personHits, setPersonHits] = useState<PersonHit[]>([]);
 
   const [active, setActive] = useState<Item | null>(null);
 
@@ -169,6 +176,26 @@ export default function DiscoverPage() {
   useEffect(() => {
     const needle = debouncedQ.trim();
     if (needle.length < 2) {
+      setPersonHits([]);
+      return;
+    }
+    let ignore = false;
+    fetch(`/api/tmdb/person-search?q=${encodeURIComponent(needle)}`, { cache: "no-store" })
+      .then((r) => r.json() as Promise<{ ok: boolean; results?: PersonHit[] }>)
+      .then((j) => {
+        if (!ignore) setPersonHits(j.ok ? (j.results ?? []).slice(0, 6) : []);
+      })
+      .catch(() => {
+        if (!ignore) setPersonHits([]);
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [debouncedQ]);
+
+  useEffect(() => {
+    const needle = debouncedQ.trim();
+    if (needle.length < 2) {
       setSearchResults([]);
       setSearchBusy(false);
       return;
@@ -204,12 +231,43 @@ export default function DiscoverPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedQ, type]);
 
+  // Valda filter som chips under sökfältet (personerna ligger i själva fältet).
+  const genreList = type === "movie" ? MOVIE_GENRES : TV_GENRES;
+  const activeChips: { key: string; label: string; onRemove: () => void }[] = [];
+  for (const [id, label] of genreList) {
+    if (!genres.includes(id)) continue;
+    activeChips.push({ key: `g${id}`, label: tg(label), onRemove: () => toggleGenre(id) });
+    for (const sub of SUBGENRES[label] ?? []) {
+      if (sub.keywordIds.length && sub.keywordIds.every((k) => keywordIds.includes(k))) {
+        activeChips.push({ key: `k${id}-${sub.label}`, label: tsg(sub.label), onRemove: () => toggleKeywordIds(sub.keywordIds) });
+      }
+    }
+  }
+  if (sortKeyOf(sort) !== "popular") {
+    activeChips.push({
+      key: "sort",
+      label: tf(`sort.${sortKeyOf(sort)}`),
+      onRemove: () => {
+        setPage(1);
+        setSort("popularity.desc");
+      },
+    });
+  }
+  const activeFilterCount = activeChips.length;
+
   const openItem = useCallback((it: Item) => setActive(it), []);
   const closeModal = useCallback(() => setActive(null), []);
 
   function toggleGenre(id: string) {
     setPage(1);
+    const removing = genres.includes(id);
     setGenres((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+    if (removing) {
+      // Teman under en borttagen genre ska inte ligga kvar osynligt.
+      const label = genreList.find(([gid]) => gid === id)?.[1];
+      const drop = new Set((label ? SUBGENRES[label] ?? [] : []).flatMap((x) => x.keywordIds));
+      if (drop.size) setKeywordIds((prev) => prev.filter((k) => !drop.has(k)));
+    }
   }
 
   function toggleKeywordIds(ids: number[]) {
@@ -361,66 +419,135 @@ export default function DiscoverPage() {
       <div ref={topRef} />
       <PageHeader eyebrow={t("eyebrow")} title={t("title")} subtitle={t("subtitle")} />
 
-      <MediaFilters
-        type={type}
-        onTypeChange={(t) => {
-          setType(t);
-          setPage(1);
-          setGenres([]);
-          setKeywordIds([]);
-        }}
-        sort={sort}
-        onSortChange={(s) => {
-          setSort(s);
-          setPage(1);
-        }}
-        genres={genres}
-        onToggleGenre={toggleGenre}
-        keywordIds={keywordIds}
-        onToggleKeywordIds={toggleKeywordIds}
-        mode="discover"
-        layoutId="discover-type"
-      />
-
-      <div className="-mt-1 mb-4 flex flex-wrap items-center gap-2">
+      <div className="mb-3 flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <SegmentedTabs
+            tabs={[
+              { id: "movie" as MediaTypeFilter, label: tf("movies") },
+              { id: "tv" as MediaTypeFilter, label: tf("series") },
+            ]}
+            value={type}
+            onChange={(next) => {
+              setType(next);
+              setPage(1);
+              setGenres([]);
+              setKeywordIds([]);
+              // "Nyast" heter olika fält för film och serie i TMDB.
+              setSort((s) => sortValueOf(sortKeyOf(s), next));
+            }}
+          />
+        </div>
         <button
           type="button"
-          onClick={() => setPersonSheetOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-full border border-cyan-500/50 bg-cyan-500/10 px-3.5 py-2 text-sm font-semibold text-cyan-100 transition hover:bg-cyan-500/20"
+          onClick={() => setFilterOpen(true)}
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2.5 text-sm font-semibold transition ${
+            activeFilterCount > 0
+              ? "border-cyan-500/50 bg-cyan-500/10 text-cyan-100"
+              : "border-white/10 bg-black/40 text-neutral-200 hover:bg-white/5"
+          }`}
         >
-          <UserRound className="h-4 w-4" aria-hidden />
-          {t("person")}
+          <SlidersHorizontal className="h-4 w-4" aria-hidden />
+          {t("filter")}
+          {activeFilterCount > 0 && (
+            <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-cyan-400 px-1 text-[11px] font-bold text-black">
+              {activeFilterCount}
+            </span>
+          )}
         </button>
-        {people.map((p) => (
-          <span
-            key={p.id}
-            className="inline-flex items-center gap-2 rounded-full bg-white py-1 pl-1 pr-1.5 text-[13px] font-semibold text-black"
-          >
-            <PersonAvatar name={p.name || "?"} src={p.profile} size={26} />
-            {p.name}
-            <button
-              type="button"
-              aria-label={t("removePerson", { name: p.name })}
-              onClick={() => {
-                setPage(1);
-                setPeople((prev) => prev.filter((x) => x.id !== p.id));
-              }}
-              className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-black/10 transition hover:bg-black/20"
-            >
-              <X className="h-3 w-3" aria-hidden />
-            </button>
-          </span>
-        ))}
       </div>
 
-      <div className="mb-4">
-        <input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder={t("searchPlaceholder")}
-          className={`${fieldClass} text-sm`}
-        />
+      <div className="mb-3">
+        {/* Ett fält för både titlar och personer. Valda personer blir chips i fältet. */}
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-1.5 rounded-xl border border-white/10 bg-black/40 px-3 py-1.5 transition focus-within:ring-2 focus-within:ring-cyan-500/40">
+          <Search className="h-4 w-4 shrink-0 text-neutral-500" aria-hidden />
+          {people.map((p) => (
+            <span
+              key={p.id}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white py-0.5 pl-0.5 pr-1 text-[13px] font-semibold text-black"
+            >
+              <PersonAvatar name={p.name || "?"} src={p.profile} size={24} />
+              {p.name}
+              <button
+                type="button"
+                aria-label={t("removePerson", { name: p.name })}
+                onClick={() => {
+                  setPage(1);
+                  setPeople((prev) => prev.filter((x) => x.id !== p.id));
+                }}
+                className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-black/10 transition hover:bg-black/20"
+              >
+                <X className="h-3 w-3" aria-hidden />
+              </button>
+            </span>
+          ))}
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={people.length ? "" : t("searchTitleOrPerson")}
+            aria-label={t("searchTitleOrPerson")}
+            className="min-w-[8rem] flex-1 bg-transparent py-1.5 text-sm text-white outline-none placeholder:text-neutral-500"
+          />
+          {q && (
+            <button
+              type="button"
+              aria-label={t("clearSearch")}
+              onClick={() => setQ("")}
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-neutral-400 transition hover:bg-white/10 hover:text-white"
+            >
+              <X className="h-4 w-4" aria-hidden />
+            </button>
+          )}
+        </div>
       </div>
+
+      {activeChips.length > 0 && (
+        <div className="-mx-4 mb-4 flex gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {activeChips.map((c) => (
+            <span
+              key={c.key}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-cyan-500/40 bg-cyan-500/10 py-1 pl-3 pr-1 text-[13px] font-semibold text-cyan-50"
+            >
+              {c.label}
+              <button
+                type="button"
+                aria-label={t("removeFilter", { name: c.label })}
+                onClick={c.onRemove}
+                className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-white/10 transition hover:bg-white/20"
+              >
+                <X className="h-3 w-3" aria-hidden />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+
+      {isSearching && personHits.length > 0 && (
+        <div className="mb-4">
+          <div className="mb-2 text-[11px] font-bold uppercase tracking-[0.14em] text-cyan-400">{t("peopleHeading")}</div>
+          <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1">
+            {personHits.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => {
+                  setQ("");
+                  addPerson({ id: p.id, name: p.name, profile: p.profile });
+                }}
+                className="flex w-[76px] shrink-0 flex-col items-center gap-1 text-center"
+              >
+                <PersonAvatar name={p.name} src={p.profile} size={60} />
+                <span className="line-clamp-2 text-[12px] font-semibold leading-tight text-white">{p.name}</span>
+                {p.department !== "other" && (
+                  <span className={`text-[10px] ${p.department === "directing" ? "text-cyan-300" : "text-amber-300"}`}>
+                    {p.department === "directing" ? t("tagDirecting") : t("tagActing")}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+          <div className="mb-2 mt-4 text-[11px] font-bold uppercase tracking-[0.14em] text-cyan-400">{t("titlesHeading")}</div>
+        </div>
+      )}
 
       {err && (
         <div className="mb-3">
@@ -512,13 +639,24 @@ export default function DiscoverPage() {
         )}
       </Modal>
 
-      <PersonFilterSheet
-        open={personSheetOpen}
-        onClose={() => setPersonSheetOpen(false)}
-        onPick={(p) => {
-          setPersonSheetOpen(false);
-          setQ("");
-          addPerson(p);
+      <DiscoverFilterSheet
+        open={filterOpen}
+        onClose={() => setFilterOpen(false)}
+        type={type}
+        sort={sort}
+        onSortChange={(v) => {
+          setPage(1);
+          setSort(v);
+        }}
+        genres={genres}
+        onToggleGenre={toggleGenre}
+        keywordIds={keywordIds}
+        onToggleKeywordIds={toggleKeywordIds}
+        onClear={() => {
+          setPage(1);
+          setGenres([]);
+          setKeywordIds([]);
+          setSort("popularity.desc");
         }}
       />
 

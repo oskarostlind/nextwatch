@@ -134,12 +134,7 @@
     "yes": "Yes"
   },
   "discover": {
-    "person": "Person",
     "removePerson": "Remove {name}",
-    "personSheetTitle": "Filter by person",
-    "personSearchLabel": "Actor or director",
-    "personSearchPlaceholder": "Search name…",
-    "personNoResults": "No person found.",
     "tagDirecting": "Director",
     "tagActing": "Actor",
     "directedBy": "Director",
@@ -168,7 +163,17 @@
     "searchPlaceholder": "Search titles…",
     "subtitle": "Browse films and series.",
     "tipFriend": "Share with a friend",
-    "title": "Discover"
+    "title": "Discover",
+    "searchTitleOrPerson": "Search title or person…",
+    "clearSearch": "Clear search",
+    "peopleHeading": "People",
+    "titlesHeading": "Titles",
+    "filter": "Filter",
+    "filterTitle": "Filters",
+    "filterClear": "Clear",
+    "filterGenre": "Genre and theme",
+    "filterShow": "Show results",
+    "removeFilter": "Remove {name}"
   },
   "email": {
     "reset": {

@@ -367,7 +367,8 @@ export default function DiscoverPage() {
             <div className="truncate font-medium">{it.title}</div>
             <div className="flex items-center justify-between opacity-90">
               <span>{it.year ?? "—"}</span>
-              <span>★ {fmtRating(it.voteAverage)}</span>
+              {/* 0.0 = inga röster ännu (nya/okända titlar) — visa inget hellre än ett missvisande betyg. */}
+              {it.voteAverage ? <span>★ {fmtRating(it.voteAverage)}</span> : null}
             </div>
           </div>
         </button>

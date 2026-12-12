@@ -119,6 +119,12 @@ export async function GET(req: Request) {
       watch_region: region,
     });
     if (withKeywords) qs.set("with_keywords", withKeywords);
+    // "Nyast" ska vara det som kommit ut, inte titlar med premiär om flera
+    // år (de saknar betyg och tjänst och toppade listan).
+    if (sortBy === "primary_release_date.desc" || sortBy === "first_air_date.desc") {
+      const today = new Date().toISOString().slice(0, 10);
+      qs.set(type === "tv" ? "first_air_date.lte" : "primary_release_date.lte", today);
+    }
     const isHighestRated = sortBy === "vote_average.desc";
     if (isHighestRated) {
       // Hard eligibility floor: excludes near-zero-vote titles from TMDB's

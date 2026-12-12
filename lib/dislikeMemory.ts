@@ -69,21 +69,35 @@ export async function noteDislike(opts: {
 
 const pendingStrong = new Set<string>();
 
-/** Efter upserten: ett starkt nej på en titel som saknade rad. */
-export async function finishStrongDislike(opts: {
+/**
+ * Efter upserten. Ett starkt nej på en titel som saknade rad sätts till
+ * "aldrig"; annars får ett första nej (raden fanns inte före upserten) sin
+ * etta direkt, så räkningen överlever om beslutet senare skrivs om (t.ex.
+ * till RATED) — kodgranskning PR 88.
+ */
+export async function finishDislike(opts: {
   userId: string;
   tmdbId: number;
   mediaType: string;
 }): Promise<void> {
   const key = `${opts.userId}:${opts.mediaType}_${opts.tmdbId}`;
-  if (!pendingStrong.delete(key)) return;
+  const strong = pendingStrong.delete(key);
   try {
+    if (!(await ensureDislikeCountColumn())) return;
+    if (strong) {
+      await prisma.$executeRaw`
+        UPDATE ratings SET dislike_count = ${NEVER_AFTER_DISLIKES}::int
+        WHERE user_id = ${opts.userId} AND tmdb_id = ${opts.tmdbId} AND media_type = ${opts.mediaType}
+      `;
+      return;
+    }
     await prisma.$executeRaw`
-      UPDATE ratings SET dislike_count = ${NEVER_AFTER_DISLIKES}::int
+      UPDATE ratings SET dislike_count = 1
       WHERE user_id = ${opts.userId} AND tmdb_id = ${opts.tmdbId} AND media_type = ${opts.mediaType}
+        AND dislike_count IS NULL AND decision = 'dislike'
     `;
   } catch (err) {
-    console.warn("[dislikeMemory] starkt nej misslyckades:", err);
+    console.warn("[dislikeMemory] efterskrivning misslyckades:", err);
   }
 }
 

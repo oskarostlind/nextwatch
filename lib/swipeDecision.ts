@@ -13,7 +13,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { scheduleSwipeGenres } from "@/lib/genreStats";
-import { finishStrongDislike, noteDislike } from "@/lib/dislikeMemory";
+import { finishDislike, noteDislike } from "@/lib/dislikeMemory";
 
 export type SwipeDecision = "like" | "dislike" | "skip" | "seen";
 
@@ -35,9 +35,7 @@ export async function saveSwipeDecision(opts: {
     update: { decision, decidedAt: new Date() },
     create: { id: crypto.randomUUID(), userId, tmdbId, mediaType, decision },
   });
-  if (decision === "dislike" && opts.strongDislike) {
-    await finishStrongDislike({ userId, tmdbId, mediaType });
-  }
+  if (decision === "dislike") await finishDislike({ userId, tmdbId, mediaType });
   // Beteendebaserad genrestatistik (lib/genreStats.ts) — fire-and-forget.
   // seen/skip är neutrala och skriver ingenting.
   scheduleSwipeGenres({ userId, tmdbId, mediaType, decision });

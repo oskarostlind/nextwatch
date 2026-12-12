@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import prisma from "../../../../lib/prisma";
 import { getSwipeAllowance, swipeLimitPayload } from "../../../../lib/swipeLimit";
 import { scheduleSwipeGenres } from "../../../../lib/genreStats";
-import { noteDislike } from "@/lib/dislikeMemory";
+import { finishDislike, noteDislike } from "@/lib/dislikeMemory";
 import { apiMsg } from "@/lib/apiMessages";
 
 export const runtime = "nodejs";
@@ -54,6 +54,7 @@ export async function POST(req: NextRequest) {
       decision,
     },
   });
+  if (decision === "dislike") await finishDislike({ userId: uid, tmdbId, mediaType });
 
   // Beteendebaserad genrestatistik (lib/genreStats.ts) — fire-and-forget,
   // får aldrig blockera svepet.

@@ -10,21 +10,22 @@
 // (samma rytm som socialStore).
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Image from "next/image";
 import { Plus, Send, X } from "lucide-react";
 import Modal from "@/app/components/ui/Modal";
 import Avatar from "@/app/components/ui/Avatar";
 import { SegmentedTabs } from "@/app/components/ui/kit";
-import WatchNowButton from "@/app/components/watch/WatchNowButton";
-import { useSwipeSettings } from "@/app/components/client/SwipeSettingsProvider";
+import dynamic from "next/dynamic";
+import TitleDetailCard from "@/app/components/title/TitleDetailCard";
+import type { ShareItem } from "@/app/components/client/ShareTitleModal";
+import { markTitleRated } from "@/lib/swipeDeckStore";
 import { useLocale, useTranslations } from "next-intl";
 import { bcp47 } from "@/lib/i18nConfig";
-import {
-  bestWatchUrl,
-  isPaidOnly,
-  providerGroupsFor,
-  type WatchProviders,
-} from "@/lib/watchLinks";
+
+// Bara bakom booleskt state — håll dem utanför förstaladdningen (som Discover).
+const RatingModal = dynamic(() => import("@/app/components/client/RatingModal"), { ssr: false });
+const ShareTitleModal = dynamic(() => import("@/app/components/client/ShareTitleModal"), { ssr: false });
 
 type Reaction = "seen" | "want" | "skip";
 
@@ -80,7 +81,7 @@ export default function FilmChatModal({
 }) {
   const t = useTranslations("filmChat");
   const locale = useLocale();
-  const tw = useTranslations("watch");
+  const td = useTranslations("discover");
   const [items, setItems] = useState<ThreadItem[] | null>(null);
   const [composerOpen, setComposerOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -91,37 +92,10 @@ export default function FilmChatModal({
   const bottomRef = useRef<HTMLDivElement>(null);
   // Klickat kort → fullt filmkort (beskrivning + tjänster hämtas vid öppning).
   const [detailItem, setDetailItem] = useState<ThreadItem | null>(null);
-  const [detailOverview, setDetailOverview] = useState<string | null>(null);
-  const [detailProviders, setDetailProviders] = useState<WatchProviders | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const { showPaidOptions } = useSwipeSettings();
-
-  useEffect(() => {
-    if (!detailItem) {
-      setDetailOverview(null);
-      setDetailProviders(null);
-      return;
-    }
-    let active = true;
-    setDetailLoading(true);
-    void Promise.all([
-      fetch(`/api/watchlist/detail?id=${detailItem.tmdbId}&type=${detailItem.mediaType}`, { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null),
-      fetch(`/api/tmdb/watch-providers?id=${detailItem.tmdbId}&type=${detailItem.mediaType}`, { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null),
-    ])
-      .then(([d, p]: [{ overview?: string } | null, { ok?: boolean; providers?: WatchProviders | null } | null]) => {
-        if (!active) return;
-        setDetailOverview(d?.overview ?? null);
-        setDetailProviders(p?.ok ? p.providers ?? null : null);
-      })
-      .finally(() => active && setDetailLoading(false));
-    return () => {
-      active = false;
-    };
-  }, [detailItem]);
+  const [rateTarget, setRateTarget] = useState<ThreadItem | null>(null);
+  const [rateSaving, setRateSaving] = useState(false);
+  const [userRatings, setUserRatings] = useState<Record<string, number>>({});
+  const [shareItem, setShareItem] = useState<ShareItem | null>(null);
 
   const load = useCallback(() => {
     if (!friendId) return;
@@ -249,6 +223,27 @@ export default function FilmChatModal({
       setAddedIds((cur) => new Set(cur).add(item.id));
       onWatchlistAdd?.();
     }
+  }
+
+  // Samma betygsflöde som i Discover (/api/ratings/save + rensa ur swipe-leken).
+  function submitRating(rating: number) {
+    const it = rateTarget;
+    if (!it) return;
+    setRateSaving(true);
+    markTitleRated(it.tmdbId, it.mediaType);
+    void fetch("/api/ratings/save", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+      body: JSON.stringify({ tmdbId: it.tmdbId, mediaType: it.mediaType, rating }),
+    })
+      .then((res) => {
+        if (res.ok) setUserRatings((prev) => ({ ...prev, [`${it.mediaType}_${it.tmdbId}`]: rating }));
+      })
+      .finally(() => {
+        setRateSaving(false);
+        setRateTarget(null);
+      });
   }
 
   return (
@@ -441,82 +436,66 @@ export default function FilmChatModal({
         </div>
       </div>
 
-      {/* Fullt filmkort för klickad bubbla — som i /watchlist-modalen. */}
+      {/* Fullt filmkort för klickad bubbla — samma kort som i Discover. */}
       <Modal open={detailItem !== null} onClose={() => setDetailItem(null)} labelledBy="filmchat-detail-heading">
         {detailItem && (
-          <div className="flex flex-col gap-4 md:flex-row">
-            <div className="relative mx-auto h-[280px] w-[190px] shrink-0 overflow-hidden rounded-2xl md:mx-0">
-              {detailItem.poster ? (
-                <Image src={detailItem.poster} alt={detailItem.title} fill sizes="190px" className="object-cover" />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center bg-neutral-800 p-3 text-center text-sm text-neutral-400">
-                  {detailItem.title}
-                </div>
-              )}
-            </div>
-            <div className="min-w-0 flex-1">
-              <h4 id="filmchat-detail-heading" className="text-xl font-bold text-white">
-                {detailItem.title}
-                {detailItem.year ? ` (${detailItem.year})` : ""}
-              </h4>
-              <p className="mt-3 text-sm leading-relaxed text-neutral-200">
-                {detailLoading ? t("loadingInfo") : detailOverview || t("noDescription")}
-              </p>
-
-              {!detailLoading && (
-                <div className="mt-4">
-                  {providerGroupsFor(detailProviders, showPaidOptions).length === 0 ? (
-                    <p className="text-sm text-neutral-400">
-                      {isPaidOnly(detailProviders, showPaidOptions)
-                        ? tw("paidOnly")
-                        : t("noStreamingData")}
-                    </p>
-                  ) : (
-                    providerGroupsFor(detailProviders, showPaidOptions).map(({ labelKey, list }) => (
-                      <div key={labelKey} className="mb-2">
-                        <p className="mb-1 text-xs uppercase tracking-widest text-cyan-400/80">{tw(`group.${labelKey}`)}</p>
-                        <div className="flex flex-wrap gap-1.5">
-                          {list.map((p) => (
-                            <span
-                              key={p.provider_name}
-                              className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-xs text-neutral-200"
-                            >
-                              {p.provider_name}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              )}
-
-              <div className="mt-4 flex flex-wrap gap-2">
-                <WatchNowButton
-                  url={bestWatchUrl(detailProviders, detailItem.title, showPaidOptions)}
-                  follow={
-                    detailLoading
-                      ? undefined
-                      : { tmdbId: detailItem.tmdbId, mediaType: detailItem.mediaType, title: detailItem.title }
-                  }
-                />
-                {!detailItem.fromMe && !addedIds.has(detailItem.id) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void addToWatchlist(detailItem);
-                      setDetailItem(null);
-                    }}
-                    className="inline-flex items-center gap-2 rounded-xl bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-black transition hover:bg-cyan-400"
-                  >
-                    {t("addToWatchlist")}
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
+          <TitleDetailCard
+            item={{
+              tmdbId: detailItem.tmdbId,
+              mediaType: detailItem.mediaType,
+              title: detailItem.title,
+              year: detailItem.year,
+              poster: detailItem.poster,
+            }}
+            headingId="filmchat-detail-heading"
+            saved={addedIds.has(detailItem.id)}
+            onSave={() => void addToWatchlist(detailItem)}
+            userRating={userRatings[`${detailItem.mediaType}_${detailItem.tmdbId}`]}
+            onRate={() => {
+              const it = detailItem;
+              setDetailItem(null);
+              setRateTarget(it);
+            }}
+            onShare={() => {
+              const it = detailItem;
+              setDetailItem(null);
+              setShareItem({ tmdbId: it.tmdbId, mediaType: it.mediaType, title: it.title, year: it.year, poster: it.poster });
+            }}
+          />
         )}
       </Modal>
+
+      {/* Portalas till body: chattmodalens panel är transformerad (framer-motion),
+          och fixed-positionerade ark inuti den skulle annars låsas till panelen. */}
+      {typeof document !== "undefined" &&
+        createPortal(
+          // Egen stackningskontext över chattmodalen (z-[1000]); RatingModal är bara z-[60].
+          <div className="relative z-[1100]">
+            <ShareTitleModal open={shareItem !== null} item={shareItem} onClose={() => setShareItem(null)} />
+
+            <RatingModal
+              open={rateTarget !== null}
+              item={
+                rateTarget
+                  ? {
+                      tmdbId: rateTarget.tmdbId,
+                      mediaType: rateTarget.mediaType,
+                      title: rateTarget.title,
+                      year: rateTarget.year,
+                      poster: rateTarget.poster,
+                    }
+                  : null
+              }
+              heading={td("ratingHeading")}
+              skipLabel={td("cancel")}
+              saving={rateSaving}
+              initialRating={rateTarget ? userRatings[`${rateTarget.mediaType}_${rateTarget.tmdbId}`] : undefined}
+              onRate={submitRating}
+              onSkip={() => setRateTarget(null)}
+            />
+          </div>,
+          document.body
+        )}
     </Modal>
   );
 }

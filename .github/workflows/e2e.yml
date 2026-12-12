@@ -24,6 +24,7 @@ concurrency:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   e2e:
@@ -39,11 +40,34 @@ jobs:
       CI: "true"
       E2E_BASE_URL: ${{ github.event.inputs.base_url || github.event.deployment_status.environment_url || github.event.deployment_status.target_url }}
       E2E_EXPECT_SHA: ${{ github.event_name == 'deployment_status' && github.event.deployment.sha || '' }}
-      VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
       # postinstall kör prisma generate (läser bara schemat, ansluter aldrig).
       DATABASE_URL: postgresql://unused:unused@127.0.0.1:5432/unused
 
     steps:
+      # Bypass-hemligheten får aldrig nå kod från en fork-PR (repot är
+      # publikt). Den ges bara till teststeget, och bara när commiten tillhör
+      # en gren i det här repot. Manuella körningar startas av en med
+      # skrivrätt och räknas som betrodda.
+      - name: Betrodd källa?
+        id: trust
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.deployment.sha }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "trusted=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          forks=$(gh api "repos/${{ github.repository }}/commits/$SHA/pulls" \
+            --jq '[.[] | select(.head.repo.full_name != "${{ github.repository }}")] | length')
+          same=$(gh api "repos/${{ github.repository }}/commits/$SHA/pulls" \
+            --jq '[.[] | select(.head.repo.full_name == "${{ github.repository }}")] | length')
+          if [ "$forks" = "0" ] && [ "$same" != "0" ]; then
+            echo "trusted=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "trusted=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Commiten hör inte (bara) till en gren i repot — E2E körs inte med bypass-hemligheten."
+          fi
+
       - uses: actions/checkout@v5
         with:
           ref: ${{ github.event.deployment.sha || github.sha }}
@@ -60,6 +84,9 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Kör E2E mot ${{ env.E2E_BASE_URL }}
+        if: steps.trust.outputs.trusted == 'true'
+        env:
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
         run: npm run test:e2e
 
       - name: Ladda upp Playwright-rapport

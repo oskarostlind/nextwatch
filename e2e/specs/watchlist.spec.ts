@@ -35,7 +35,7 @@ test.describe("Watchlist", () => {
     test.skip(!saved, "föregående test sparade ingen titel");
     const title = saved!.title;
 
-    const list = waitForApi(page, "/api/watchlist/list");
+    const list = waitForApi(page, "/api/watchlist/list", {}, "POST");
     await page.goto("/watchlist");
     expect((await list).ok()).toBe(true);
 
@@ -59,7 +59,7 @@ test.describe("Watchlist", () => {
     await expect(card).toHaveCount(0);
 
     // Borttagningen håller efter omladdning.
-    const again = waitForApi(page, "/api/watchlist/list");
+    const again = waitForApi(page, "/api/watchlist/list", {}, "POST");
     await page.reload();
     await again;
     await expect(grid.locator(":scope > div").filter({ hasText: title })).toHaveCount(0);

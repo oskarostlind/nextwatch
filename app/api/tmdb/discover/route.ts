@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { prisma } from "../../../../lib/prisma";
 import { tmdbLanguageFromCookies } from "@/lib/tmdbLanguage";
 import { fillMissingRatings } from "@/lib/omdbRating";
-import { titlesWithPeople } from "@/lib/tmdbPeople";
+import { titlesWithPeople, tmdbGet } from "@/lib/tmdbPeople";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -105,7 +105,7 @@ export async function GET(req: Request) {
     }
 
     if (withPeople.length > 0) {
-      return NextResponse.json(await peoplePage(withPeople, type, language, sortBy, withGenres, page));
+      return NextResponse.json(await peoplePage(withPeople, type, language, sortBy, withGenres, withKeywords, page));
     }
 
     const qs = new URLSearchParams({
@@ -194,6 +194,7 @@ async function peoplePage(
   language: string,
   sortBy: string,
   withGenres: string,
+  withKeywords: string,
   page: number
 ) {
   const genres = withGenres
@@ -202,7 +203,30 @@ async function peoplePage(
     .filter((n) => Number.isInteger(n) && n > 0);
   let list = await titlesWithPeople(personIds, type, language);
   if (genres.length) list = list.filter((t) => genres.every((g) => t.genre_ids.includes(g)));
+  // Sub-genrer (TMDB-nyckelord, ELLER som i discover): credits saknar nyckelord,
+  // så de hämtas per titel. En personfilmografi är liten; taket skyddar ändå.
+  const keywords = new Set(withKeywords.split("|").map(Number).filter((n) => Number.isInteger(n) && n > 0));
+  if (keywords.size) {
+    const pool = [...list].sort((a, b) => b.popularity - a.popularity).slice(0, 80);
+    const hits = await Promise.all(
+      pool.map(async (t) => {
+        try {
+          const d = await tmdbGet<{ keywords?: { id: number }[]; results?: { id: number }[] }>(
+            `/${type}/${t.id}/keywords`,
+            86400
+          );
+          return (d.keywords ?? d.results ?? []).some((k) => keywords.has(k.id)) ? t : null;
+        } catch {
+          return null;
+        }
+      })
+    );
+    list = hits.filter((t): t is NonNullable<typeof t> => t !== null);
+  }
   if (sortBy === "vote_average.desc") {
+    // Samma tanke som golvet i vanliga discover, fast lägre: en filmografi är
+    // kort, och 300 röster skulle tömma listan för mindre kända personer.
+    list = list.filter((t) => (t.vote_count ?? 0) >= 50);
     list.sort(
       (a, b) =>
         weightedRating(b.vote_count ?? 0, b.vote_average ?? 0) - weightedRating(a.vote_count ?? 0, a.vote_average ?? 0)

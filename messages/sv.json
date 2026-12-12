@@ -134,6 +134,9 @@
     "yes": "Ja"
   },
   "discover": {
+    "addToWatchlist": "Lägg till i watchlist",
+    "inWatchlist": "I watchlist",
+    "watchlistFailed": "Kunde inte spara i watchlisten. Försök igen.",
     "cancel": "Avbryt",
     "eyebrow": "Utforska",
     "loading": "Laddar…",

@@ -134,6 +134,9 @@
     "yes": "Yes"
   },
   "discover": {
+    "addToWatchlist": "Add to watchlist",
+    "inWatchlist": "In watchlist",
+    "watchlistFailed": "Couldn't save to your watchlist. Try again.",
     "cancel": "Cancel",
     "eyebrow": "Explore",
     "loading": "Loading…",

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import dynamic from "next/dynamic";
-import { Search, Send, Star } from "lucide-react";
+import { Bookmark, BookmarkCheck, Search, Send, Star } from "lucide-react";
 import { PageHeader, Button, Note, fieldClass } from "../components/ui/kit";
 import MediaFilters, { type MediaTypeFilter } from "../components/discover/MediaFilters";
 import type { ShareItem } from "../components/client/ShareTitleModal";
@@ -42,6 +42,7 @@ type SearchHit = {
   title: string;
   year: string;
   poster: string | null;
+  voteAverage?: number | null;
 };
 
 type ApiOk = { ok: true; page: number; totalPages: number; items: Item[] };
@@ -49,7 +50,7 @@ type ApiErr = { ok: false; error: string };
 
 type ProvidersResp = { ok: boolean; region?: string; providers: Providers | null };
 
-type Detail = { overview?: string };
+type Detail = { overview?: string; voteAverage?: number | null };
 
 function fmtRating(v: number | null) {
   if (v == null) return "–";
@@ -79,7 +80,7 @@ function searchHitToItem(hit: SearchHit, mediaType: MediaTypeFilter): Item {
     title: hit.title,
     posterPath: hit.poster,
     year: hit.year || null,
-    voteAverage: null,
+    voteAverage: hit.voteAverage ?? null,
   };
 }
 
@@ -128,6 +129,9 @@ export default function DiscoverPage() {
   const [shareItem, setShareItem] = useState<ShareItem | null>(null);
   const [rateSaving, setRateSaving] = useState(false);
   const [userRatings, setUserRatings] = useState<Record<string, number>>({});
+  // Titlar sparade i watchlisten under den här sessionen (nyckel mediaType_id).
+  const [savedKeys, setSavedKeys] = useState<Record<string, true>>({});
+  const [savingKey, setSavingKey] = useState<string | null>(null);
 
   const isSearching = debouncedQ.trim().length >= 2;
 
@@ -243,6 +247,34 @@ export default function DiscoverPage() {
     setKeywordIds((prev) => toggleKeywordGroup(prev, ids));
   }
 
+  // Samma skrivning som "Spara" i Välj åt mig / swipe-like (/api/watchlist/like),
+  // idempotent — en redan sparad titel ger bara ok tillbaka.
+  async function addToWatchlist(it: Item) {
+    const key = `${it.mediaType}_${it.id}`;
+    if (savedKeys[key] || savingKey === key) return;
+    setSavingKey(key);
+    try {
+      const res = await fetch("/api/watchlist/like", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({
+          tmdbId: it.id,
+          mediaType: it.mediaType,
+          title: it.title,
+          year: it.year,
+          poster: posterSrc(it.posterPath, "w500"),
+        }),
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      setSavedKeys((prev) => ({ ...prev, [key]: true }));
+    } catch {
+      setErr(t("watchlistFailed"));
+    } finally {
+      setSavingKey(null);
+    }
+  }
+
   function submitRating(rating: number) {
     const it = rateTarget;
     if (!it) return;
@@ -328,6 +360,23 @@ export default function DiscoverPage() {
           className="absolute right-1.5 top-12 z-10 rounded-full bg-black/60 p-2.5 text-neutral-300 backdrop-blur transition after:absolute after:-inset-1 hover:bg-cyan-500 hover:text-black"
         >
           <Send className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          aria-label={savedKeys[key] ? t("inWatchlist") : t("addToWatchlist")}
+          disabled={Boolean(savedKeys[key]) || savingKey === key}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            void addToWatchlist(it);
+          }}
+          className={`absolute right-1.5 top-[5.625rem] z-10 rounded-full p-2.5 backdrop-blur transition after:absolute after:-inset-1 ${
+            savedKeys[key]
+              ? "bg-emerald-500/25 text-emerald-300"
+              : "bg-black/60 text-neutral-300 hover:bg-emerald-500 hover:text-black"
+          }`}
+        >
+          {savedKeys[key] ? <BookmarkCheck className="h-4 w-4" /> : <Bookmark className="h-4 w-4" />}
         </button>
       </div>
     );
@@ -441,7 +490,12 @@ export default function DiscoverPage() {
                 {active.year ? ` (${active.year})` : ""}
               </h2>
               <p className="mt-1 text-sm text-neutral-300">
-                {active.voteAverage != null ? t("ratingValue", { value: fmtRating(active.voteAverage) }) : t("noRating")}
+                {(() => {
+                  // Sökträffar och äldre klienter kan sakna betyget — då tar vi det ur detaljhämtningen.
+                  const v = active.voteAverage ?? detail.voteAverage ?? null;
+                  if (v != null) return t("ratingValue", { value: fmtRating(v) });
+                  return modalLoading ? "\u00a0" : t("noRating");
+                })()}
               </p>
 
               <p className="mt-3 text-sm leading-relaxed text-neutral-200">
@@ -505,6 +559,25 @@ export default function DiscoverPage() {
                   url={watchUrl}
                   follow={modalLoading ? undefined : { tmdbId: active.id, mediaType: active.mediaType, title: active.title }}
                 />
+                {(() => {
+                  const key = `${active.mediaType}_${active.id}`;
+                  const saved = Boolean(savedKeys[key]);
+                  return (
+                    <button
+                      type="button"
+                      disabled={saved || savingKey === key}
+                      onClick={() => void addToWatchlist(active)}
+                      className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition disabled:cursor-default ${
+                        saved
+                          ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-300"
+                          : "border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-60"
+                      }`}
+                    >
+                      {saved ? <BookmarkCheck className="h-4 w-4" /> : <Bookmark className="h-4 w-4" />}
+                      {saved ? t("inWatchlist") : t("addToWatchlist")}
+                    </button>
+                  );
+                })()}
                 <button
                   type="button"
                   onClick={() => {

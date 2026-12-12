@@ -44,6 +44,7 @@ import {
 import { WATCHLIST_TOUR_STEPS } from '@/lib/tours/coachSteps';
 import { toggleKeywordGroup } from '@/lib/subgenres';
 import { useTranslations } from "next-intl";
+import { ClampedPlot, TitleCreditsBlock } from "@/app/components/title/TitleCredits";
 
 // Allt nedan renderas bakom ett booleskt state (eller bara när det finns data),
 // så det behöver inte ligga i förstaladdningens bundle. ssr:false — de är
@@ -632,9 +633,12 @@ export default function WatchlistClient({ items: initial }: { items?: WatchItem[
                   .join(' · ') || t('noRating')}
               </p>
 
-              <p className="mt-3 text-sm leading-relaxed text-neutral-200">
-                {loading ? t("loadingInfo") : (detail.overview || t("noDescription"))}
-              </p>
+              <TitleCreditsBlock tmdbId={active.id} mediaType={active.tmdbType} className="mt-4" />
+              <ClampedPlot
+                className="mt-3 text-neutral-200"
+                text={loading ? null : detail.overview}
+                fallback={loading ? t("loadingInfo") : t("noDescription")}
+              />
 
               <div className="mt-4 space-y-3">
                 {providerGroups.length === 0 && !loading && (

@@ -14,6 +14,7 @@ import { PosterGridSkeleton } from "@/app/components/ui/Skeletons";
 import WatchNowButton from "@/app/components/watch/WatchNowButton";
 import { useSwipeSettings } from "@/app/components/client/SwipeSettingsProvider";
 import { useTranslations } from "next-intl";
+import { ClampedPlot, TitleCreditsBlock } from "@/app/components/title/TitleCredits";
 import {
   bestWatchUrl,
   isPaidOnly,
@@ -135,9 +136,8 @@ export default function MatchesTab({
                 <p className="mt-1 text-sm text-neutral-300">Betyg: {active.rating.toFixed(1)}</p>
               )}
 
-              <p className="mt-3 text-sm leading-relaxed text-neutral-200">
-                {active.overview || t("noDescription")}
-              </p>
+              <TitleCreditsBlock tmdbId={active.tmdbId} mediaType={active.tmdbType} className="mt-4" />
+              <ClampedPlot className="mt-3 text-neutral-200" text={active.overview} fallback={t("noDescription")} />
 
               <div className="mt-4 space-y-3">
                 {providerGroups.length === 0 && (

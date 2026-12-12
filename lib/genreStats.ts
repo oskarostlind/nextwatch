@@ -178,6 +178,70 @@ export function behavioralLanguageScore(
   return Math.max(-1, Math.min(1, rel));
 }
 
+/* ---------------- Konsekventa nej (2026-12-12) ---------------- */
+
+/** Minsta underlag för att ett språk/en genre ska kunna stängas ute. */
+const REJECT_MIN_SAMPLE = 25;
+/** Språk ute när andelen ja ≤ så här mycket av användarens snitt. */
+const REJECT_LANG_FACTOR = 0.6;
+/** Genre ute när andelen ja ≤ så här mycket av användarens snitt. */
+const REJECT_GENRE_FACTOR = 0.5;
+
+export type RejectedPatterns = {
+  langs: Set<string>;
+  genres: Set<number>;
+  /** Genrer användaren gillar minst lika ofta som snittet — räddar en titel. */
+  goodGenres: Set<number>;
+};
+
+/**
+ * Språk och genrer användaren konsekvent nobbar (t.ex. 30 nej på k-drama).
+ * Används för att stänga ute kandidater redan i hämtningen i stället för att
+ * bara straffa dem. Tomt för nya användare (< 150 observationer).
+ */
+export function rejectedPatterns(stats: GenreStats): RejectedPatterns {
+  const out: RejectedPatterns = { langs: new Set(), genres: new Set(), goodGenres: new Set() };
+  let lp = 0, lt = 0, gp = 0, gt = 0;
+  for (const [k, v] of Object.entries(stats)) {
+    if (isLangKey(k)) { lp += v.p; lt += v.p + v.n; }
+    else if (isGenreKey(k)) { gp += v.p; gt += v.p + v.n; }
+  }
+  if (lt >= 150) {
+    const base = lp / lt;
+    for (const [k, v] of Object.entries(stats)) {
+      if (!isLangKey(k)) continue;
+      const t = v.p + v.n;
+      if (t >= REJECT_MIN_SAMPLE && v.p / t <= REJECT_LANG_FACTOR * base) out.langs.add(k.slice(5));
+    }
+  }
+  if (gt >= 150) {
+    const base = gp / gt;
+    for (const [k, v] of Object.entries(stats)) {
+      if (!isGenreKey(k)) continue;
+      const t = v.p + v.n;
+      if (t >= REJECT_MIN_SAMPLE && v.p / t <= REJECT_GENRE_FACTOR * base) out.genres.add(Number(k));
+      else if (t >= REJECT_MIN_SAMPLE && v.p / t >= base) out.goodGenres.add(Number(k));
+    }
+  }
+  return out;
+}
+
+/**
+ * Sant om titeln faller i ett mönster användaren konsekvent nobbar: språket,
+ * eller en nobbad genre utan någon genre hen gillar som väger upp (en
+ * skräckthriller räddas av thriller, ren skräck gör det inte).
+ */
+export function matchesRejectedPattern(
+  item: { original_language?: string | null; genre_ids?: number[] },
+  r: RejectedPatterns,
+): boolean {
+  const lang = (item.original_language ?? "").toLowerCase();
+  if (lang && r.langs.has(lang)) return true;
+  const g = item.genre_ids ?? [];
+  if (r.genres.size === 0 || g.length === 0) return false;
+  return g.some((id) => r.genres.has(id)) && !g.some((id) => r.goodGenres.has(id));
+}
+
 /* ---------------- Läsning (rå SQL, se filhuvudet) ---------------- */
 
 export async function loadGenreStats(userId: string): Promise<GenreStats> {
@@ -203,6 +267,36 @@ export async function loadGenreStatsForUsers(userIds: string[]): Promise<GenreSt
     console.warn("[genreStats] gruppläsning misslyckades:", err);
     return {};
   }
+}
+
+/** Varje medlems egen statistik (för grupper: mönster som ALLA delar). */
+export async function loadGenreStatsPerUser(userIds: string[]): Promise<GenreStats[]> {
+  if (userIds.length === 0) return [];
+  try {
+    const rows = await prisma.$queryRaw<{ genre_stats: unknown }[]>`
+      SELECT genre_stats FROM profiles WHERE user_id IN (${Prisma.join(userIds)})
+    `;
+    return rows.map((r) => normalizeGenreStats(r.genre_stats));
+  } catch (err) {
+    console.warn("[genreStats] medlemsläsning misslyckades:", err);
+    return [];
+  }
+}
+
+/**
+ * Gruppens konsekventa nej: bara språk/genrer som VARJE medlem nobbar. En
+ * medlem utan tillräcklig data har inga nej, så då stängs inget ute — en ny
+ * medlem kan gilla precis det de andra nobbar.
+ */
+export function sharedRejectedPatterns(perMember: GenreStats[]): RejectedPatterns {
+  const all = perMember.map(rejectedPatterns);
+  const out: RejectedPatterns = { langs: new Set(), genres: new Set(), goodGenres: new Set() };
+  if (all.length === 0) return out;
+  for (const l of all[0].langs) if (all.every((r) => r.langs.has(l))) out.langs.add(l);
+  for (const g of all[0].genres) if (all.every((r) => r.genres.has(g))) out.genres.add(g);
+  // En genre som NÅGON medlem gillar räddar titeln.
+  for (const r of all) for (const g of r.goodGenres) out.goodGenres.add(g);
+  return out;
 }
 
 /* ---------------- Skrivning vid swipe/betyg ---------------- */

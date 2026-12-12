@@ -37,6 +37,11 @@ import {
   loadGenreStatsForUsers,
   type GenreStats,
   behavioralLanguageScore,
+  rejectedPatterns,
+  sharedRejectedPatterns,
+  loadGenreStatsPerUser,
+  matchesRejectedPattern,
+  type RejectedPatterns,
 } from "@/lib/genreStats";
 import { fillMissingRatings } from "@/lib/omdbRating";
 import { loadNeverKeys } from "@/lib/dislikeMemory";
@@ -343,6 +348,12 @@ const TOP_N = 50;
 const OTHER_TYPE_N = 15;
 /** V1-bonus för titlar som matchar profilens/gruppens valda sub-genrer. */
 const KEYWORD_MATCH_BONUS = 0.6;
+/** Pass E: så många starka positiva seeds hämtar /recommendations. */
+const SEED_RECS_SEEDS = 16;
+/** Pass E: så många av de mest utpekade kontrolleras mot tjänster/åldersgräns. */
+const SEED_RECS_VERIFY_MAX = 40;
+/** V1-bonus för en titel som användarens favoriter pekar på (×1–3 efter antal träffar). */
+const SEED_REC_BONUS = 1.0;
 /**
  * Vikt för språkaffinitet (lib/genreStats.ts behavioralLanguageScore, [−1, 1]),
  * skalad med statistikens blend. I klass med genretermen så k-drama/anime inte
@@ -972,6 +983,27 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
 
     const baseRaw: { id: number; tmdbType: MediaType; item: TMDBListItem }[] = [];
     const seenCandidate = new Set<string>();
+
+    /**
+     * Konsekventa nej (2026-12-12): språk/genrer användaren nästan alltid
+     * nobbar (lib/genreStats.ts rejectedPatterns) stängs ute redan i
+     * hämtningen, så de inte tar platser i poolen eller räknas mot
+     * skanningens mål. I grupp bara det som VARJE medlem nobbar (summan av
+     * allas statistik är ingen enskild persons mönster). Väntar bara på en
+     * liten DB-läsning.
+     */
+    const rejected: RejectedPatterns | null = isGroup
+      ? sharedRejectedPatterns(await loadGenreStatsPerUser(groupMemberIds))
+      : rejectedPatterns(await genreStatsPromise.catch(() => ({}) as GenreStats));
+    /** Lägger till en kandidat om den inte redan är sedd/vald/utestängd. */
+    function pushCandidate(type: MediaType, r: TMDBListItem): boolean {
+      const key = `${type}_${r.id}`;
+      if (watchKeys.has(key) || seenCandidate.has(key)) return false;
+      seenCandidate.add(key);
+      if (rejected && matchesRejectedPattern(r, rejected)) return false;
+      baseRaw.push({ id: r.id, tmdbType: type, item: r });
+      return true;
+    }
     /**
      * Osedda kandidater (ej återvunna) av den typ som visas. Skanningens mål
      * räknar BARA dessa: tidigare räknades återvunna dislikes in, så en
@@ -1096,20 +1128,8 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
           scannedTo = pages[i];
           localMaxPages = Math.max(localMaxPages, popMovie.total_pages ?? 1, popTv.total_pages ?? 1);
 
-          for (const r of popMovie.results) {
-            const key = `movie_${r.id}`;
-            if (!watchKeys.has(key) && !seenCandidate.has(key)) {
-              seenCandidate.add(key);
-              baseRaw.push({ id: r.id, tmdbType: "movie", item: r });
-            }
-          }
-          for (const r of popTv.results) {
-            const key = `tv_${r.id}`;
-            if (!watchKeys.has(key) && !seenCandidate.has(key)) {
-              seenCandidate.add(key);
-              baseRaw.push({ id: r.id, tmdbType: "tv", item: r });
-            }
-          }
+          for (const r of popMovie.results) pushCandidate("movie", r);
+          for (const r of popTv.results) pushCandidate("tv", r);
 
           if (unseenCount() >= target) break outer;
         }
@@ -1288,12 +1308,7 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
       );
       for (let i = 0; i < directedResults.length; i++) {
         const type: MediaType = directedQueries[i].path === "/discover/movie" ? "movie" : "tv";
-        for (const r of directedResults[i].results) {
-          const key = `${type}_${r.id}`;
-          if (watchKeys.has(key) || seenCandidate.has(key)) continue;
-          seenCandidate.add(key);
-          baseRaw.push({ id: r.id, tmdbType: type, item: r });
-        }
+        for (const r of directedResults[i].results) pushCandidate(type, r);
       }
     }
 
@@ -1307,7 +1322,7 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
      * personer användaren oftast gillar. Bara film: /discover/tv saknar
      * personfilter. Körs för alla med tillräcklig smakdata, inte bara svultna.
      */
-    if (wantMovie && (!preferType || preferType === "movie") && !isGroup) {
+    if (wantMovie && (!preferType || preferType === "movie")) {
       const tasteForPeople = await tastePromise.catch(() => null);
       const topPeople = Array.from(tasteForPeople?.peopleW.entries() ?? [])
         .filter(([, w]) => w > 0.25)
@@ -1328,11 +1343,77 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
           sort_by: "vote_count.desc",
           page: 1,
         }, "force-cache").catch(() => ({ page: 1, results: [] as TMDBListItem[] }));
-        for (const r of res.results) {
-          const key = `movie_${r.id}`;
-          if (watchKeys.has(key) || seenCandidate.has(key)) continue;
-          seenCandidate.add(key);
-          baseRaw.push({ id: r.id, tmdbType: "movie", item: r });
+        for (const r of res.results) pushCandidate("movie", r);
+      }
+    }
+
+    /* -------- Pass E: mer av det du älskat (2026-12-12) --------
+     *
+     * Popularitetsskanningen hittar det som är populärt på tjänsterna, inte
+     * det som liknar det användaren älskar — benchmarken visade en generisk
+     * serielek (Emily in Paris, Virgin River) för någon som älskar krim och
+     * sitcoms. Här hämtas TMDB:s /recommendations för användarens starkaste
+     * positiva seeds (toppbetyg, favoriter, likes). En titel som flera av hens
+     * favoriter pekar på är en stark kandidat och får en bonus i V1 som växer
+     * med antalet träffar. /recommendations saknar tjänstefilter, så de bästa
+     * kontrolleras mot tjänster + åldersgräns med samma uppslag som gruppens
+     * watchlist-kandidater (ett cachat anrop per titel). I grupp är seeds
+     * hela gruppens favoriter, sparade och betyg (buildSeeds), och
+     * kontrollen sker mot gruppens tjänster och yngsta medlems åldersgräns.
+     */
+    const seedRecHits = new Map<string, number>();
+    {
+      const positives = seeds
+        .filter((sd) => sd.weight >= 0.6 && (!preferType || sd.type === preferType))
+        .filter((sd) => (sd.type === "movie" ? wantMovie : wantTv))
+        .slice(0, SEED_RECS_SEEDS);
+      if (positives.length >= 3) {
+        const lists = await Promise.all(
+          positives.map((sd) =>
+            tmdbGet<TMDBPaged<TMDBListItem>>(`/${sd.type}/${sd.id}/recommendations`, { language: locale, page: 1 }, "force-cache")
+              .then((r) => ({ type: sd.type, results: r.results ?? [] }))
+              .catch(() => ({ type: sd.type, results: [] as TMDBListItem[] })),
+          ),
+        );
+        const hits = new Map<string, { type: MediaType; item: TMDBListItem; n: number }>();
+        for (const l of lists) {
+          for (const r of l.results) {
+            const key = `${l.type}_${r.id}`;
+            // Redan nobbade titlar ska inte få favoritbonusen och lyftas tillbaka.
+            if (watchKeys.has(key) || recycledAgeDays.has(key)) continue;
+            const minVotes = l.type === "tv" ? 100 : 200;
+            if ((r.vote_count ?? 0) < minVotes || belowQualityFloor(r)) continue;
+            if (!showKidsContent && isKidsLikely(r.genre_ids, l.type)) continue;
+            if (rejected && matchesRejectedPattern(r, rejected)) continue;
+            const h = hits.get(key);
+            if (h) h.n++;
+            else hits.set(key, { type: l.type, item: r, n: 1 });
+          }
+        }
+        const ranked = Array.from(hits.entries())
+          .sort(
+            (a, b) =>
+              b[1].n - a[1].n ||
+              qualityScore(b[1].item.vote_average, b[1].item.vote_count) -
+                qualityScore(a[1].item.vote_average, a[1].item.vote_count),
+          )
+          .slice(0, SEED_RECS_VERIFY_MAX);
+        const verified = await fetchGroupWatchlistCandidates({
+          saved: ranked.map(([, h]) => ({ tmdbId: h.item.id, mediaType: h.type })),
+          locale,
+          region,
+          usedProviderIds,
+          certMax,
+          wantMovie,
+          wantTv,
+        }).catch(() => []);
+        for (const v of verified) {
+          const key = `${v.tmdbType}_${v.id}`;
+          seedRecHits.set(key, hits.get(key)?.n ?? 1);
+          if (seenCandidate.has(key)) continue; // redan hämtad — får ändå bonusen
+          // Detaljsvaret saknar ibland språket i listform — ta det från listan.
+          const listItem = hits.get(key)?.item;
+          pushCandidate(v.tmdbType, { ...listItem, ...v.item, genre_ids: v.item.genre_ids ?? listItem?.genre_ids } as TMDBListItem);
         }
       }
     }
@@ -1391,6 +1472,8 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
       const bScore = behavioralGenreScore(u.item.genre_ids, genreStats);
       const lScore = behavioralLanguageScore(u.item.original_language, genreStats);
       const kwBonus = keywordMatchKeys.has(`${u.tmdbType}_${u.id}`) ? KEYWORD_MATCH_BONUS : 0;
+      const seedHits = seedRecHits.get(`${u.tmdbType}_${u.id}`) ?? 0;
+      const seedBonus = seedHits > 0 ? SEED_REC_BONUS * Math.min(3, 1 + Math.log2(seedHits)) : 0;
       const cold = coldStartBonus(u.item.vote_average, u.item.vote_count) * (1 - tasteConfidence);
       const obscure = obscurityPenalty(u.item.vote_count, u.tmdbType) * tasteConfidence;
       const qScore = qualityScore(u.item.vote_average, u.item.vote_count);
@@ -1406,6 +1489,7 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
           BEHAVIOR_GENRE_WEIGHT * bScore +
           LANGUAGE_WEIGHT * statsBlend * lScore +
           kwBonus +
+          seedBonus +
           cold -
           obscure +
           qualityWeight * qScore +

@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { prisma } from "../../../../lib/prisma";
 import { tmdbLanguageFromCookies } from "@/lib/tmdbLanguage";
 import { fillMissingRatings } from "@/lib/omdbRating";
-import { tvTitlesWithPeople } from "@/lib/tmdbPeople";
+import { titlesWithPeople } from "@/lib/tmdbPeople";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -104,8 +104,8 @@ export async function GET(req: Request) {
       }
     }
 
-    if (withPeople.length > 0 && type === "tv") {
-      return NextResponse.json(await tvPeoplePage(withPeople, language, sortBy, withGenres, page));
+    if (withPeople.length > 0) {
+      return NextResponse.json(await peoplePage(withPeople, type, language, sortBy, withGenres, page));
     }
 
     const qs = new URLSearchParams({
@@ -119,16 +119,8 @@ export async function GET(req: Request) {
       watch_region: region,
     });
     if (withKeywords) qs.set("with_keywords", withKeywords);
-    if (withPeople.length > 0) {
-      // Komma = OCH i TMDB. Hela filmografin visas, inte bara det som streamas:
-      // den som filtrerar på en person vill se allt hen gjort, kortet visar var.
-      qs.set("with_people", withPeople.join(","));
-      qs.delete("with_watch_monetization_types");
-      qs.delete("watch_region");
-      if (sortBy === "vote_average.desc") qs.set("vote_count.gte", "50");
-    }
     const isHighestRated = sortBy === "vote_average.desc";
-    if (isHighestRated && withPeople.length === 0) {
+    if (isHighestRated) {
       // Hard eligibility floor: excludes near-zero-vote titles from TMDB's
       // result set entirely, so they never even occupy a page slot.
       qs.set("vote_count.gte", String(RANK_MIN_VOTES));
@@ -191,9 +183,14 @@ export async function GET(req: Request) {
 
 const PAGE_SIZE = 20;
 
-/** Serier med valda personer (TMDB:s /discover/tv saknar with_people). */
-async function tvPeoplePage(
+/**
+ * Titlar med valda personer, ur personernas egna credits (lib/tmdbPeople.ts).
+ * Hela filmografin visas, inte bara det som streamas: den som filtrerar på en
+ * person vill se allt hen gjort, kortet visar var det finns.
+ */
+async function peoplePage(
   personIds: number[],
+  type: "movie" | "tv",
   language: string,
   sortBy: string,
   withGenres: string,
@@ -203,7 +200,7 @@ async function tvPeoplePage(
     .split(",")
     .map((g) => Number(g))
     .filter((n) => Number.isInteger(n) && n > 0);
-  let list = await tvTitlesWithPeople(personIds, language);
+  let list = await titlesWithPeople(personIds, type, language);
   if (genres.length) list = list.filter((t) => genres.every((g) => t.genre_ids.includes(g)));
   if (sortBy === "vote_average.desc") {
     list.sort(
@@ -211,17 +208,17 @@ async function tvPeoplePage(
         weightedRating(b.vote_count ?? 0, b.vote_average ?? 0) - weightedRating(a.vote_count ?? 0, a.vote_average ?? 0)
     );
   } else if (sortBy.startsWith("first_air_date") || sortBy.startsWith("primary_release_date")) {
-    list.sort((a, b) => (b.first_air_date ?? "").localeCompare(a.first_air_date ?? ""));
+    list.sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
   } else {
     list.sort((a, b) => b.popularity - a.popularity);
   }
   const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
   const items: Item[] = list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((t) => ({
     id: t.id,
-    mediaType: "tv",
-    title: t.name,
+    mediaType: type,
+    title: t.title,
     posterPath: t.poster_path,
-    year: yearFrom(t.first_air_date),
+    year: yearFrom(t.date),
     voteAverage: (t.vote_count ?? 0) > 0 ? t.vote_average : null,
   }));
   return { ok: true, page, totalPages, items };

@@ -113,68 +113,85 @@ export async function searchPeople(q: string, language: string): Promise<PersonH
     }));
 }
 
-// ── Serier med vissa personer ────────────────────────────────────────────────
-// TMDB:s /discover/tv saknar with_people, så serier tas från personernas egna
-// tv_credits och snittas (alla valda personer måste vara med).
+// ── Titlar med vissa personer ───────────────────────────────────────────────
+// TMDB:s /discover/tv saknar with_people, och /discover/movie räknar ALLA
+// crew-jobb (Nolan som producent på Man of Steel). Därför tas titlarna från
+// personernas egna credits, filtreras på roller som gör titeln till "deras",
+// och snittas (alla valda personer måste vara med).
 
-type RawTvCredit = {
+type RawCredit = {
   id: number;
+  title?: string;
   name?: string;
   poster_path?: string | null;
+  release_date?: string | null;
   first_air_date?: string | null;
   vote_average?: number | null;
   vote_count?: number | null;
   popularity?: number | null;
   genre_ids?: number[];
   episode_count?: number;
+  character?: string | null;
   job?: string;
 };
 
 /** Pratshow, nyheter, reality: gästframträdanden hör inte hemma i en filmografi. */
 const TV_NOISE_GENRES = new Set([10767, 10763, 10764]);
+/** Roller där personen spelar sig själv (dokumentärer, galor). */
+const SELF_ROLE = /^(self|himself|herself|themselves|narrator)\b/i;
+const MOVIE_CREW_JOBS = new Set(["Director", "Screenplay", "Writer", "Story"]);
+const TV_CREW_JOBS = new Set(["Creator", "Director", "Executive Producer"]);
 
-export type PersonTvTitle = {
+export type PersonTitle = {
   id: number;
-  name: string;
+  title: string;
   poster_path: string | null;
-  first_air_date: string | null;
+  date: string | null;
   vote_average: number | null;
   vote_count: number | null;
   popularity: number;
   genre_ids: number[];
 };
 
-export async function tvTitlesWithPeople(personIds: number[], language: string): Promise<PersonTvTitle[]> {
+export async function titlesWithPeople(
+  personIds: number[],
+  type: "movie" | "tv",
+  language: string
+): Promise<PersonTitle[]> {
+  const path = type === "tv" ? "tv_credits" : "movie_credits";
   const lists = await Promise.all(
     personIds.map((pid) =>
-      tmdbGet<{ cast?: RawTvCredit[]; crew?: RawTvCredit[] }>(
-        `/person/${pid}/tv_credits?language=${encodeURIComponent(language)}`
+      tmdbGet<{ cast?: RawCredit[]; crew?: RawCredit[] }>(
+        `/person/${pid}/${path}?language=${encodeURIComponent(language)}`
       )
     )
   );
+  const jobs = type === "tv" ? TV_CREW_JOBS : MOVIE_CREW_JOBS;
   const perPerson = lists.map((l) => {
-    const m = new Map<number, RawTvCredit>();
+    const m = new Map<number, RawCredit>();
     for (const c of l.cast ?? []) {
-      // En enstaka gästroll räknas inte.
-      if ((c.episode_count ?? 0) >= 2) m.set(c.id, c);
+      if (c.character && SELF_ROLE.test(c.character.trim())) continue;
+      // En enstaka gästroll i en serie räknas inte.
+      if (type === "tv" && (c.episode_count ?? 0) < 2) continue;
+      m.set(c.id, c);
     }
     for (const c of l.crew ?? []) {
-      if (c.job === "Creator" || c.job === "Director" || c.job === "Executive Producer") m.set(c.id, c);
+      if (c.job && jobs.has(c.job)) m.set(c.id, c);
     }
     return m;
   });
   const [first, ...rest] = perPerson;
   if (!first) return [];
-  const out: PersonTvTitle[] = [];
+  const out: PersonTitle[] = [];
   for (const [id, c] of first) {
     if (!rest.every((m) => m.has(id))) continue;
     const genres = c.genre_ids ?? [];
-    if (genres.some((g) => TV_NOISE_GENRES.has(g))) continue;
+    if (type === "tv" && genres.some((g) => TV_NOISE_GENRES.has(g))) continue;
     out.push({
       id,
-      name: c.name ?? "",
+      title: (type === "tv" ? c.name : c.title) ?? c.title ?? c.name ?? "",
       poster_path: c.poster_path ?? null,
-      first_air_date: c.first_air_date ?? null,
+      date: (type === "tv" ? c.first_air_date : c.release_date) || null,
       vote_average: c.vote_average ?? null,
       vote_count: c.vote_count ?? null,
       popularity: c.popularity ?? 0,

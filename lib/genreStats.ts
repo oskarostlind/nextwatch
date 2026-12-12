@@ -186,6 +186,11 @@ const REJECT_MIN_SAMPLE = 25;
 const REJECT_LANG_FACTOR = 0.6;
 /** Genre ute när andelen ja ≤ så här mycket av användarens snitt. */
 const REJECT_GENRE_FACTOR = 0.5;
+/**
+ * Entydigt nej: minst så här många svep och inte ett enda ja räcker även
+ * under REJECT_MIN_SAMPLE (13 japanska titlar, 0 ja = vill inte ha japanskt).
+ */
+const REJECT_ALL_NO_MIN = 10;
 
 export type RejectedPatterns = {
   langs: Set<string>;
@@ -211,7 +216,10 @@ export function rejectedPatterns(stats: GenreStats): RejectedPatterns {
     for (const [k, v] of Object.entries(stats)) {
       if (!isLangKey(k)) continue;
       const t = v.p + v.n;
-      if (t >= REJECT_MIN_SAMPLE && v.p / t <= REJECT_LANG_FACTOR * base) out.langs.add(k.slice(5));
+      if (
+        (t >= REJECT_MIN_SAMPLE && v.p / t <= REJECT_LANG_FACTOR * base) ||
+        (t >= REJECT_ALL_NO_MIN && v.p === 0)
+      ) out.langs.add(k.slice(5));
     }
   }
   if (gt >= 150) {
@@ -219,7 +227,10 @@ export function rejectedPatterns(stats: GenreStats): RejectedPatterns {
     for (const [k, v] of Object.entries(stats)) {
       if (!isGenreKey(k)) continue;
       const t = v.p + v.n;
-      if (t >= REJECT_MIN_SAMPLE && v.p / t <= REJECT_GENRE_FACTOR * base) out.genres.add(Number(k));
+      if (
+        (t >= REJECT_MIN_SAMPLE && v.p / t <= REJECT_GENRE_FACTOR * base) ||
+        (t >= REJECT_ALL_NO_MIN && v.p === 0)
+      ) out.genres.add(Number(k));
       else if (t >= REJECT_MIN_SAMPLE && v.p / t >= base) out.goodGenres.add(Number(k));
     }
   }
@@ -298,8 +309,10 @@ export function sharedRejectedPatterns(perMember: GenreStats[]): RejectedPattern
   if (all.length === 0) return out;
   for (const l of all[0].langs) if (all.every((r) => r.langs.has(l))) out.langs.add(l);
   for (const g of all[0].genres) if (all.every((r) => r.genres.has(g))) out.genres.add(g);
-  // En genre som NÅGON medlem gillar räddar titeln.
-  for (const r of all) for (const g of r.goodGenres) out.goodGenres.add(g);
+  // En genre som ALLA nobbar räddas bara av en genre som ALLA gillar —
+  // annars räddade t.ex. en actionfilm för en medlem en familjefilm som
+  // ingen i gruppen ville ha (Turtles i benchmarken 2026-12-12).
+  for (const g of all[0].goodGenres) if (all.every((r) => r.goodGenres.has(g))) out.goodGenres.add(g);
   return out;
 }
 

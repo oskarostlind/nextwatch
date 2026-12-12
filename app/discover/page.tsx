@@ -94,6 +94,7 @@ export default function DiscoverPage() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [items, setItems] = useState<Item[]>([]);
+  const [totalPages, setTotalPages] = useState(1);
 
   const [q, setQ] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
@@ -136,6 +137,7 @@ export default function DiscoverPage() {
         if (ignore) return;
         if (!j.ok) throw new Error(j.error);
         setItems(j.items);
+        setTotalPages(Math.max(1, j.totalPages || 1));
       } catch (e) {
         if (!ignore) setErr(e instanceof Error ? e.message : String(e));
       } finally {
@@ -462,6 +464,7 @@ export default function DiscoverPage() {
               setPage((p) => p + 1);
               scrollToTop();
             }}
+            disabled={page >= totalPages}
           >
             {t("next")}
           </Button>

@@ -173,7 +173,8 @@
     "filterClear": "Rensa",
     "filterGenre": "Genre och tema",
     "filterShow": "Visa resultat",
-    "removeFilter": "Ta bort {name}"
+    "removeFilter": "Ta bort {name}",
+    "noFilterResults": "Inga titlar matchar de valda filtren."
   },
   "email": {
     "reset": {

@@ -173,7 +173,8 @@
     "filterClear": "Clear",
     "filterGenre": "Genre and theme",
     "filterShow": "Show results",
-    "removeFilter": "Remove {name}"
+    "removeFilter": "Remove {name}",
+    "noFilterResults": "No titles match the selected filters."
   },
   "email": {
     "reset": {

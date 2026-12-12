@@ -524,7 +524,7 @@ export default function DiscoverPage() {
       {isSearching && personHits.length > 0 && (
         <div className="mb-4">
           <div className="mb-2 text-[11px] font-bold uppercase tracking-[0.14em] text-cyan-400">{t("peopleHeading")}</div>
-          <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1">
+          <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {personHits.map((p) => (
               <button
                 key={p.id}
@@ -565,6 +565,21 @@ export default function DiscoverPage() {
         <div className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] py-8 text-center">
           <Search className="mx-auto mb-2 h-10 w-10 text-white/20" />
           <p className="text-neutral-400">{t("noResults", { query: debouncedQ.trim() })}</p>
+        </div>
+      ) : !isSearching && !busy && !err && items.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] px-4 py-8 text-center">
+          <p className="mb-3 text-neutral-400">{t("noFilterResults")}</p>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setPage(1);
+              setGenres([]);
+              setKeywordIds([]);
+              setSort("popularity.desc");
+            }}
+          >
+            {t("filterClear")}
+          </Button>
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">

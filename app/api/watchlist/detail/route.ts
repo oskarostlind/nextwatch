@@ -23,11 +23,15 @@ async function tmdbGet<T>(path: string, query: string): Promise<T> {
 
 type MovieDetail = {
   overview?: string;
+  vote_average?: number;
+  vote_count?: number;
   runtime?: number;
 };
 
 type TvDetail = {
   overview?: string;
+  vote_average?: number;
+  vote_count?: number;
   episode_run_time?: number[];
 };
 
@@ -55,7 +59,10 @@ export async function GET(req: Request) {
     const runtime = type === 'movie' ? (data as MovieDetail)?.runtime : undefined;
     const episode_run_time = type === 'tv' ? (data as TvDetail)?.episode_run_time : undefined;
 
-    return NextResponse.json({ overview, runtime, episode_run_time }, { status: 200 });
+    const voteAverage =
+      typeof data?.vote_average === 'number' && (data.vote_count ?? 0) > 0 ? data.vote_average : null;
+
+    return NextResponse.json({ overview, runtime, episode_run_time, voteAverage }, { status: 200 });
   } catch (e) {
     console.error('[detail GET] ', e);
     return NextResponse.json({}, { status: 200 });

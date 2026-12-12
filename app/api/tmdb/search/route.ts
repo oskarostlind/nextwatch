@@ -12,6 +12,8 @@ type TMDBMovie = {
   original_title?: string;
   release_date?: string;
   poster_path?: string | null;
+  vote_average?: number;
+  vote_count?: number;
 };
 
 type TMDBTv = {
@@ -20,7 +22,14 @@ type TMDBTv = {
   original_name?: string;
   first_air_date?: string;
   poster_path?: string | null;
+  vote_average?: number;
+  vote_count?: number;
 };
+
+// TMDB ger 0 när ingen har röstat — det är "betyg saknas", inte 0/10.
+function voteOf(r: { vote_average?: number; vote_count?: number }): number | null {
+  return typeof r.vote_average === "number" && (r.vote_count ?? 0) > 0 ? r.vote_average : null;
+}
 
 function fail(status: number, message: string) {
   return NextResponse.json({ ok: false, message }, { status });
@@ -70,6 +79,7 @@ export async function GET(req: NextRequest) {
             poster: m.poster_path
               ? `https://image.tmdb.org/t/p/w154${m.poster_path}`
               : null,
+            voteAverage: voteOf(m),
           };
         } else {
           const tv = r as TMDBTv;
@@ -80,6 +90,7 @@ export async function GET(req: NextRequest) {
             poster: tv.poster_path
               ? `https://image.tmdb.org/t/p/w154${tv.poster_path}`
               : null,
+            voteAverage: voteOf(tv),
           };
         }
       });

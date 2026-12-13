@@ -3,8 +3,8 @@
  * språk → Lämna kräver bekräftelse → hemfliken är solo igen (PR 92: gruppläget
  * hängde kvar efter Lämna tills omladdning).
  *
- * Coach-genomgångarna markeras som sedda (legacy-nyckeln) och konto-puffen
- * stängs, så att de inte ligger över knapparna.
+ * Coach-genomgångarna (legacy-nyckeln) och konto-puffen markeras som visade
+ * i förväg, så att de inte ligger över knapparna.
  */
 import { test, expect, waitForApi } from "../fixtures";
 import { t, exact } from "../i18n";
@@ -14,6 +14,7 @@ test.describe("Grupp", () => {
     await context.addInitScript(() => {
       try {
         localStorage.setItem("nw_guide_group_v1", "1");
+        localStorage.setItem("nw_nudge_shown_group", String(Date.now()));
       } catch {}
     });
   });
@@ -23,10 +24,6 @@ test.describe("Grupp", () => {
     const created = waitForApi(page, "/api/group/create", {}, "POST");
     await page.getByRole("button", { name: exact(t("group.createGroup")) }).click();
     expect((await created).ok()).toBe(true);
-
-    // Konto-puffen för gäster: stäng den om den visas.
-    const notNow = page.getByRole("button", { name: exact(t("guestConvert.notNow")) });
-    if (await notNow.isVisible({ timeout: 3000 }).catch(() => false)) await notNow.click();
 
     // Egen rad: "Gäst" (platshållaren), aldrig ett påhittat namn.
     await expect(page.getByText(exact(t("common.guest"))).first()).toBeVisible();
@@ -46,7 +43,7 @@ test.describe("Grupp", () => {
 
     // Hemfliken är solo: Film/Serier-filtret syns (gruppleken har det inte).
     await page.goto("/swipe");
-    await expect(page.getByRole("button", { name: exact(t("swipe.filterTv")) }).first()).toBeVisible();
+    await expect(page.getByRole("radio", { name: exact(t("swipe.filterTv")) })).toBeVisible();
     await expect(page.getByText(t("swipe.groupLabel"))).toHaveCount(0);
   });
 });

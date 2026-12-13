@@ -8,12 +8,17 @@ export const MOVIE_GENRES = [
   ["28", "Action"], ["12", "Äventyr"], ["16", "Animerat"], ["35", "Komedi"],
   ["80", "Kriminal"], ["18", "Drama"], ["14", "Fantasy"], ["27", "Skräck"],
   ["10749", "Romantik"], ["878", "Sci-Fi"], ["53", "Thriller"],
+  // Samma 18 som profilens genrelista: utan dessa gick det inte att hitta t.ex.
+  // dokumentärer eller westerns i Discover.
+  ["99", "Dokumentär"], ["10751", "Familj"], ["9648", "Mysterium"], ["36", "Historia"],
+  ["10402", "Musik"], ["10752", "Krig"], ["37", "Western"],
 ] as const;
 
 export const TV_GENRES = [
   ["10759", "Action & Äventyr"], ["16", "Animerat"], ["35", "Komedi"],
   ["80", "Kriminal"], ["18", "Drama"], ["10765", "Sci-Fi & Fantasy"],
   ["9648", "Mystik"], ["10768", "Krig & Politik"],
+  ["99", "Dokumentär"], ["10751", "Familj"], ["37", "Western"],
 ] as const;
 
 /** Sortering för Discover (TMDB discover API). */

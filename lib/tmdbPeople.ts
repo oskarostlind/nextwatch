@@ -26,6 +26,8 @@ export type PersonRef = {
   name: string;
   /** Full bild-URL (w185) eller null. */
   profile: string | null;
+  /** Vald via "Regi"/"Skapad av": filtrera bara på titlar personen regisserat/skapat. */
+  role?: "directing";
 };
 
 export type CastMember = PersonRef & { character: string | null };
@@ -153,10 +155,14 @@ export type PersonTitle = {
   genre_ids: number[];
 };
 
+const DIRECTING_JOBS = { movie: new Set(["Director"]), tv: new Set(["Creator", "Director"]) };
+
 export async function titlesWithPeople(
   personIds: number[],
   type: "movie" | "tv",
-  language: string
+  language: string,
+  /** Personer valda som regissör: bara deras regi räknas, inte roller eller manus. */
+  directingIds: ReadonlySet<number> = new Set()
 ): Promise<PersonTitle[]> {
   const path = type === "tv" ? "tv_credits" : "movie_credits";
   const lists = await Promise.all(
@@ -167,8 +173,14 @@ export async function titlesWithPeople(
     )
   );
   const jobs = type === "tv" ? TV_CREW_JOBS : MOVIE_CREW_JOBS;
-  const perPerson = lists.map((l) => {
+  const perPerson = lists.map((l, i) => {
     const m = new Map<number, RawCredit>();
+    if (directingIds.has(personIds[i])) {
+      for (const c of l.crew ?? []) {
+        if (c.job && DIRECTING_JOBS[type].has(c.job)) m.set(c.id, c);
+      }
+      return m;
+    }
     for (const c of l.cast ?? []) {
       if (c.character && SELF_ROLE.test(c.character.trim())) continue;
       // En enstaka gästroll i en serie räknas inte.

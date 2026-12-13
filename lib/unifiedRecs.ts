@@ -1051,7 +1051,9 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
         wantMovie
           ? tmdbGet<TMDBPaged<TMDBListItem>>("/discover/movie", {
               language: locale,
-              region,
+              // Inget `region`: det gör TMDB:s release_date regional (Shawshank blev
+              // 1995, svensk premiär) och kortets år skilde sig från resten av appen.
+              // Tjänstefiltret sköts av watch_region.
               watch_region: region,
               with_watch_providers: tmdbProviderString,
               // Familjefilmer (Vaiana, Kung Fu Panda m.fl.) exkluderas när
@@ -1076,7 +1078,9 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
         wantTv
           ? tmdbGet<TMDBPaged<TMDBListItem>>("/discover/tv", {
               language: locale,
-              region,
+              // Inget `region`: det gör TMDB:s release_date regional (Shawshank blev
+              // 1995, svensk premiär) och kortets år skilde sig från resten av appen.
+              // Tjänstefiltret sköts av watch_region.
               watch_region: region,
               with_watch_providers: tmdbProviderString,
               // Barn-tv exkluderas om barnfiltret är av. 10762 (Kids) räcker
@@ -1266,7 +1270,9 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
       const directedQueries: { path: string; params: Record<string, string | number | undefined> }[] = [];
       const commonMovie = {
         language: locale,
-        region,
+        // Inget `region`: det gör TMDB:s release_date regional (Shawshank blev
+        // 1995, svensk premiär) och kortets år skilde sig från resten av appen.
+        // Tjänstefiltret sköts av watch_region.
         watch_region: region,
         with_watch_providers: tmdbProviderString,
         without_genres: showKidsContent ? undefined : "10751",
@@ -1277,7 +1283,9 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
       };
       const commonTv = {
         language: locale,
-        region,
+        // Inget `region`: det gör TMDB:s release_date regional (Shawshank blev
+        // 1995, svensk premiär) och kortets år skilde sig från resten av appen.
+        // Tjänstefiltret sköts av watch_region.
         watch_region: region,
         with_watch_providers: tmdbProviderString,
         without_genres: showKidsContent ? undefined : "10762,10751",
@@ -1334,7 +1342,9 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
       if (topPeople.length >= 3) {
         const res = await tmdbGet<TMDBPaged<TMDBListItem>>("/discover/movie", {
           language: locale,
-          region,
+          // Inget `region`: det gör TMDB:s release_date regional (Shawshank blev
+          // 1995, svensk premiär) och kortets år skilde sig från resten av appen.
+          // Tjänstefiltret sköts av watch_region.
           watch_region: region,
           with_watch_providers: tmdbProviderString,
           without_genres: showKidsContent ? undefined : "10751",

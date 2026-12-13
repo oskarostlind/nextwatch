@@ -107,6 +107,7 @@ export default function DiscoverPage() {
   // Personfilter (skådis/regi), max 3 — alla måste vara med i titeln.
   const [people, setPeople] = useState<PersonRef[]>([]);
   const peopleKey = people.map((p) => p.id).join(",");
+  const directingKey = people.filter((p) => p.role === "directing").map((p) => p.id).join(",");
   const [filterOpen, setFilterOpen] = useState(false);
   const [page, setPage] = useState(1);
   // Sentinel högst upp i listan. scrollIntoView scrollar den container som
@@ -157,6 +158,7 @@ export default function DiscoverPage() {
         if (genres.length) qs.set("with_genres", genres.join(","));
         if (keywordIds.length) qs.set("with_keywords", keywordIds.join(","));
         if (peopleKey) qs.set("with_people", peopleKey);
+        if (directingKey) qs.set("directing", directingKey);
         const r = await fetch(`/api/tmdb/discover?${qs.toString()}`, { cache: "no-store" });
         const j = (await r.json()) as ApiOk | ApiErr;
         if (ignore) return;
@@ -172,7 +174,7 @@ export default function DiscoverPage() {
     return () => {
       ignore = true;
     };
-  }, [type, sort, genres, keywordIds, peopleKey, page]);
+  }, [type, sort, genres, keywordIds, peopleKey, directingKey, page]);
 
   // Djuplänk från filmkortet på andra sidor: /discover?person=ID&personName=…&type=…
   useEffect(() => {
@@ -181,7 +183,11 @@ export default function DiscoverPage() {
     if (!Number.isInteger(id) || id <= 0) return;
     const t0 = sp.get("type");
     if (t0 === "movie" || t0 === "tv") setType(t0);
-    setPeople([{ id, name: sp.get("personName") || "", profile: null }]);
+    // Fotot följer med i länken (annars visar chipet initialer); bara TMDB:s bild-CDN godtas.
+    const photo = sp.get("personPhoto");
+    const profile = photo && photo.startsWith("https://image.tmdb.org/") ? photo : null;
+    const role = sp.get("personRole") === "directing" ? ("directing" as const) : undefined;
+    setPeople([{ id, name: sp.get("personName") || "", profile, ...(role ? { role } : {}) }]);
     // Rensa adressen så en omladdning inte låser filtret.
     window.history.replaceState(null, "", window.location.pathname);
   }, []);
@@ -497,7 +503,7 @@ export default function DiscoverPage() {
                 type="button"
                 onClick={() => {
                   setQ("");
-                  addPerson({ id: p.id, name: p.name, profile: p.profile });
+                  addPerson({ id: p.id, name: p.name, profile: p.profile, ...(p.department === "directing" ? { role: "directing" as const } : {}) });
                 }}
                 className="flex w-[76px] shrink-0 flex-col items-center gap-1 text-center"
               >

@@ -26,6 +26,7 @@ import { retrySoloDeck } from "@/lib/swipeDeckStore";
 import { toSvGenres } from "./profileGenres";
 import { GROUP_GENRES } from "@/lib/groupSettings";
 import { toggleKeywordGroup } from "@/lib/subgenres";
+import { isGuestPlaceholderDob, isGuestPlaceholderName } from "@/lib/guestName";
 
 // Kod-splittade paneler/modaler — laddas först när panelen/modalen öppnas
 // (de renderas bakom flik-/modal-state), så förstamålningen slipper deras JS.
@@ -322,12 +323,31 @@ function SearchBox({
 export default function ProfileClient({ initial }: Props) {
   const t = useTranslations("profile");
   const ta = useTranslations("avatars");
-  const [displayName, setDisplayName] = useState<string>(initial?.displayName ?? "");
+  // Gästens "Gäst" och standardfödelsedatum är platshållare (lib/guestName.ts):
+  // fälten visas tomma i stället för att låtsas vara användarens egna
+  // uppgifter, och platshållaren skickas tillbaka om fältet lämnas tomt.
+  const placeholderName = useRef<string | null>(null);
+  const placeholderDob = useRef<string | null>(null);
+  const takeName = (v: string) => {
+    if (isGuestPlaceholderName(v)) {
+      placeholderName.current = v;
+      return "";
+    }
+    return v;
+  };
+  const takeDob = (v: string) => {
+    if (isGuestPlaceholderDob(v)) {
+      placeholderDob.current = v;
+      return "";
+    }
+    return v;
+  };
+  const [displayName, setDisplayName] = useState<string>(() => takeName(initial?.displayName ?? ""));
   const [avatarId, setAvatarId] = useState<string | null>(initial?.avatarId ?? null);
   const [avatarModalOpen, setAvatarModalOpen] = useState(false);
   const [username, setUsername] = useState<string>(initial?.username ?? "");
   const [usernameBlockedChars, setUsernameBlockedChars] = useState(false);
-  const [dob, setDob] = useState<string>(toInputDate(initial?.dob ?? null));
+  const [dob, setDob] = useState<string>(() => takeDob(toInputDate(initial?.dob ?? null)));
   // Cookien är sanningen för vilket språk som RENDERAS just nu; profilfältet är
   // bara persisteringen av samma val. Startar vi från profilen i stället kan
   // knappen visa "Svenska" markerad medan appen redan talar engelska.
@@ -408,12 +428,12 @@ export default function ProfileClient({ initial }: Props) {
           router.refresh();
         }
       }
-      if (typeof p.displayName === "string") setDisplayName(p.displayName);
+      if (typeof p.displayName === "string") setDisplayName(takeName(p.displayName));
       if (typeof p.avatarId === "string") setAvatarId(p.avatarId);
       else if (p.avatarId === null) setAvatarId(null);
       if (typeof p.username === "string") setUsername(p.username);
       else if (p.username === null) setUsername("");
-      if (typeof p.dob === "string") setDob(toInputDate(p.dob));
+      if (typeof p.dob === "string") setDob(takeDob(toInputDate(p.dob)));
       if (p.favoriteMovie && typeof p.favoriteMovie === "object") {
         const o = p.favoriteMovie as Record<string, unknown>;
         const id = typeof o.id === "number" ? o.id : null;
@@ -481,7 +501,10 @@ export default function ProfileClient({ initial }: Props) {
   }, []);
 
   const canSubmit = useMemo(
-    () => !!displayName && !!dob && usernameValidOrEmpty(username),
+    () =>
+      !!(displayName || placeholderName.current) &&
+      !!(dob || placeholderDob.current) &&
+      usernameValidOrEmpty(username),
     [displayName, dob, username]
   );
 
@@ -506,9 +529,9 @@ export default function ProfileClient({ initial }: Props) {
         headers: { "Content-Type": "application/json" },
         cache: "no-store",
         body: JSON.stringify({
-          displayName,
+          displayName: displayName || placeholderName.current,
           avatarId,
-          dob,
+          dob: dob || placeholderDob.current,
           uiLanguage,
           favoriteGenres,
           dislikedGenres,
@@ -709,6 +732,9 @@ export default function ProfileClient({ initial }: Props) {
                   value={dob}
                   onChange={(e) => setDob(e.target.value)}
                 />
+                {!dob && placeholderDob.current ? (
+                  <p className="mt-1 text-xs text-white/50">{t("dobGuestHint")}</p>
+                ) : null}
               </div>
             </div>
             <div className="min-w-0">

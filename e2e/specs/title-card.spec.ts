@@ -23,16 +23,23 @@ test.describe("Filmkort", () => {
     await expect(director).toBeVisible();
 
     const save = waitForApi(page, "/api/watchlist/like", {}, "POST");
-    await card.getByRole("button", { name: exact(t("discover.addToWatchlist")) }).click();
+    await card.getByRole("button", { name: exact(t("titleCard.save")) }).click();
     expect((await save).ok()).toBe(true);
-    const saved = card.getByRole("button", { name: exact(t("discover.inWatchlist")) });
+    const saved = card.getByRole("button", { name: exact(t("titleCard.saved")) });
     await expect(saved).toBeVisible();
     await expect(saved).toBeDisabled();
+
+    // Samma knapprad som på alla andra ställen: Betygsätt, Tipsa en vän.
+    await expect(card.getByRole("button", { name: exact(t("titleCard.rate")) })).toBeVisible();
+    await expect(card.getByRole("button", { name: exact(t("titleCard.share")) })).toBeVisible();
+    // Betygsbadgen: "★ 8.8"-format, aldrig "★ 0.0".
+    await expect(card.getByText(/^★ \d\.\d$/).first()).toBeVisible();
 
     // Regissören → kortet stängs och Discover filtrerar på personen.
     const filtered = page.waitForResponse((r) => {
       const u = new URL(r.url());
-      return u.pathname === "/api/tmdb/discover" && u.searchParams.has("with_people");
+      // Vald via "Regi": bara hens regi räknas, inte roller/manus.
+      return u.pathname === "/api/tmdb/discover" && u.searchParams.has("with_people") && u.searchParams.has("directing");
     });
     await director.click();
     await filtered;

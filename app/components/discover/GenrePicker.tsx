@@ -175,7 +175,6 @@ export default function GenrePicker({
                       key={`${g.id}-${sub.label}`}
                       selected={isOn}
                       onClick={() => onToggleKeywordIds(sub.keywordIds)}
-                      className="px-2.5 py-1 text-xs"
                     >
                       {tsg(sub.label)}
                     </Chip>
@@ -201,7 +200,6 @@ export default function GenrePicker({
                             key={`${g.id}-${sub.label}`}
                             selected={isOn}
                             onClick={() => onToggleKeywordIds(sub.keywordIds)}
-                            className="px-2.5 py-1 text-xs"
                           >
                             {tsg(sub.label)}
                           </Chip>

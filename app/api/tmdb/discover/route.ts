@@ -76,6 +76,13 @@ export async function GET(req: Request) {
       .map((s) => Number(s.trim()))
       .filter((n) => Number.isInteger(n) && n > 0)
       .slice(0, 3);
+    // Personer valda via "Regi": bara deras regi räknas (inte roller/manus).
+    const directing = new Set(
+      (url.searchParams.get("directing") || "")
+        .split(",")
+        .map((s) => Number(s.trim()))
+        .filter((n) => withPeople.includes(n))
+    );
 
     // Default region/language; override från cookies (i första hand) eller profil
     let region = "SE";
@@ -105,7 +112,7 @@ export async function GET(req: Request) {
     }
 
     if (withPeople.length > 0) {
-      return NextResponse.json(await peoplePage(withPeople, type, language, sortBy, withGenres, withKeywords, page));
+      return NextResponse.json(await peoplePage(withPeople, directing, type, language, sortBy, withGenres, withKeywords, page));
     }
 
     const qs = new URLSearchParams({
@@ -169,7 +176,7 @@ export async function GET(req: Request) {
       rating: it.voteAverage,
       voteCount: results[i]?.vote_count ?? null,
     }));
-    await fillMissingRatings(ratingFillCards);
+    await Promise.all([fillMissingRatings(ratingFillCards), latinTitles(items, type)]);
     for (let i = 0; i < items.length; i++) {
       const filled = ratingFillCards[i].rating;
       if (filled != null) items[i].voteAverage = filled;
@@ -190,12 +197,36 @@ export async function GET(req: Request) {
 const PAGE_SIZE = 20;
 
 /**
+ * TMDB faller tillbaka på originaltiteln när en översättning saknas — för t.ex.
+ * tamilska filmer blir det en titel ingen här kan läsa. Sådana hämtas om på
+ * engelska (högst 6 per sida, cachat ett dygn); misslyckas det står originalet kvar.
+ */
+const LATIN = /[A-Za-zÀ-ɏ0-9]/;
+async function latinTitles(items: { id: number; title: string }[], type: "movie" | "tv") {
+  const todo = items.filter((it) => it.title && !LATIN.test(it.title)).slice(0, 6);
+  await Promise.all(
+    todo.map(async (it) => {
+      try {
+        const r = await fetch(`${TMDB}/${type}/${it.id}?language=en-US`, { headers: H, next: { revalidate: 86400 } });
+        if (!r.ok) return;
+        const d = (await r.json()) as { title?: string; name?: string };
+        const en = (type === "tv" ? d.name : d.title) ?? "";
+        if (en && LATIN.test(en)) it.title = en;
+      } catch {
+        /* originaltiteln står kvar */
+      }
+    })
+  );
+}
+
+/**
  * Titlar med valda personer, ur personernas egna credits (lib/tmdbPeople.ts).
  * Hela filmografin visas, inte bara det som streamas: den som filtrerar på en
  * person vill se allt hen gjort, kortet visar var det finns.
  */
 async function peoplePage(
   personIds: number[],
+  directing: ReadonlySet<number>,
   type: "movie" | "tv",
   language: string,
   sortBy: string,
@@ -207,7 +238,7 @@ async function peoplePage(
     .split(",")
     .map((g) => Number(g))
     .filter((n) => Number.isInteger(n) && n > 0);
-  let list = await titlesWithPeople(personIds, type, language);
+  let list = await titlesWithPeople(personIds, type, language, directing);
   if (genres.length) list = list.filter((t) => genres.every((g) => t.genre_ids.includes(g)));
   // Sub-genrer (TMDB-nyckelord, ELLER som i discover): credits saknar nyckelord,
   // så de hämtas per titel. En personfilmografi är liten; taket skyddar ändå.

@@ -90,6 +90,7 @@ export function mergeGenreStats(list: GenreStats[]): GenreStats {
 /** Filmgenre → seriegenre på TMDB (serier saknar t.ex. Action, Sci-Fi och Thriller som egna id). */
 const MOVIE_TO_TV_GENRE: Record<number, number> = { 28: 10759, 12: 10759, 878: 10765, 14: 10765, 10752: 10768 };
 const TV_GENRE_IDS = new Set([10759, 16, 35, 80, 99, 18, 10751, 10762, 9648, 10763, 10764, 10765, 10766, 10767, 10768, 37]);
+const MOVIE_GENRE_IDS = new Set([28, 12, 16, 35, 80, 99, 18, 10751, 14, 36, 27, 10402, 9648, 10749, 878, 10770, 53, 10752, 37]);
 
 /**
  * Användarens starkaste genrer för riktade discover-pass, RELATIVT hens snitt
@@ -110,7 +111,7 @@ export function topRelativeGenres(stats: GenreStats, type: "movie" | "tv", n: nu
     if (type === "tv") {
       id = MOVIE_TO_TV_GENRE[id] ?? id;
       if (!TV_GENRE_IDS.has(id)) continue;
-    }
+    } else if (!MOVIE_GENRE_IDS.has(id)) continue; // TV-id (News, Reality …) ger tomma /discover/movie
     const prev = merged.get(id) ?? { p: 0, n: 0 };
     merged.set(id, { p: prev.p + v.p, n: prev.n + v.n });
   }

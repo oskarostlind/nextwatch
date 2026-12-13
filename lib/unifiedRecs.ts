@@ -41,6 +41,7 @@ import {
   sharedRejectedPatterns,
   loadGenreStatsPerUser,
   matchesRejectedPattern,
+  topRelativeGenres,
   type RejectedPatterns,
 } from "@/lib/genreStats";
 import { fillMissingRatings } from "@/lib/omdbRating";
@@ -354,6 +355,11 @@ const SEED_RECS_SEEDS = 16;
 const SEED_RECS_VERIFY_MAX = 40;
 /** V1-bonus för en titel som användarens favoriter pekar på (×1–3 efter antal träffar). */
 const SEED_REC_BONUS = 1.0;
+/** Smaksignaler (betyg + sparade + favoriter) som räknas som storswipare: djupare hämtning. */
+const VETERAN_SIGNALS = 150;
+/** Pass E för storswipare: fler seeds, sida 2 av /recommendations och fler kontroller. */
+const SEED_RECS_SEEDS_VETERAN = 24;
+const SEED_RECS_VERIFY_MAX_VETERAN = 60;
 /**
  * Vikt för språkaffinitet (lib/genreStats.ts behavioralLanguageScore, [−1, 1]),
  * skalad med statistikens blend. I klass med genretermen så k-drama/anime inte
@@ -1232,24 +1238,20 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
     const directedKeywords = broadened.keywords || soloKeywordSplit ? undefined : withKeywords;
     const directedMovie = wantMovie && (!preferType || preferType === "movie");
     const directedTv = wantTv && (!preferType || preferType === "tv");
-    if (unseenAfterScan < TASTE_RETRIEVAL_UNSEEN_MIN) {
+    // Storswipare (2026-12-13): populärskanningen ger ofta ≥ 40 osedda, men
+    // de är generiska (benchmarken: seriesvansen från plats ~40 var Emily in
+    // Paris, Top Gear …). Med mycket smakdata körs de riktade passen ändå.
+    const veteranRetrieval = tasteSignals >= VETERAN_SIGNALS;
+    if (unseenAfterScan < TASTE_RETRIEVAL_UNSEEN_MIN || veteranRetrieval) {
       const [genreStatsEarly, tasteEarly] = await Promise.all([
         genreStatsPromise.catch(() => ({}) as GenreStats),
         tastePromise.catch(() => null),
       ]);
 
-      // Pass B: topp-3 beteendegenrer. Rankas på utjämnad kvot × log(underlag)
-      // så en genre med +14 netto på 280 svep (stark, bred signal) inte slås
-      // av en med +5 netto på 25 svep — ren kvotsortering gynnade småprover.
-      const topBehaviorGenres = Object.entries(genreStatsEarly)
-        .map(([gid, s]) => {
-          const total = s.p + s.n;
-          return { gid: Number(gid), total, score: ((s.p - s.n) / (total + 4)) * Math.log10(total + 1) };
-        })
-        .filter((g) => Number.isFinite(g.gid) && g.total >= 20 && g.score > 0)
-        .sort((a, b) => b.score - a.score)
-        .slice(0, 3)
-        .map((g) => g.gid);
+      // Pass B: topp-3 beteendegenrer per typ, relativt användarens snitt
+      // (topRelativeGenres) — serier får egna id (Action & Adventure osv.).
+      const topBehaviorGenresMovie = topRelativeGenres(genreStatsEarly, "movie", 3);
+      const topBehaviorGenresTv = topRelativeGenres(genreStatsEarly, "tv", 3);
 
       // Pass C: topp-8 positiva smak-keywords. Respektera ett explicit
       // sub-genre-val (withKeywords) — då styr det, inte de härledda.
@@ -1283,12 +1285,12 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
         with_keywords: directedKeywords,
       };
       for (let p = 1; p <= TASTE_RETRIEVAL_PAGES; p++) {
-        for (const gid of topBehaviorGenres) {
-          if (directedMovie)
+        if (directedMovie)
+          for (const gid of topBehaviorGenresMovie)
             directedQueries.push({ path: "/discover/movie", params: { ...commonMovie, with_genres: String(gid), sort_by: "vote_average.desc", page: p } });
-          if (directedTv)
+        if (directedTv)
+          for (const gid of topBehaviorGenresTv)
             directedQueries.push({ path: "/discover/tv", params: { ...commonTv, with_genres: String(gid), sort_by: "vote_average.desc", page: p } });
-        }
         if (topTasteKeywords.length > 0) {
           const kw = topTasteKeywords.join("|");
           if (directedMovie)
@@ -1366,13 +1368,19 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
       const positives = seeds
         .filter((sd) => sd.weight >= 0.6 && (!preferType || sd.type === preferType))
         .filter((sd) => (sd.type === "movie" ? wantMovie : wantTv))
-        .slice(0, SEED_RECS_SEEDS);
+        .slice(0, veteranRetrieval ? SEED_RECS_SEEDS_VETERAN : SEED_RECS_SEEDS);
       if (positives.length >= 3) {
+        // Storswipare har betat av sida 1 för sina favoriter — sida 2 räknas
+        // som en egen träff per seed (samma seed kan inte ge två träffar på
+        // en titel, TMDB listar den bara på en sida).
+        const pages = veteranRetrieval ? [1, 2] : [1];
         const lists = await Promise.all(
-          positives.map((sd) =>
-            tmdbGet<TMDBPaged<TMDBListItem>>(`/${sd.type}/${sd.id}/recommendations`, { language: locale, page: 1 }, "force-cache")
-              .then((r) => ({ type: sd.type, results: r.results ?? [] }))
-              .catch(() => ({ type: sd.type, results: [] as TMDBListItem[] })),
+          positives.flatMap((sd) =>
+            pages.map((page) =>
+              tmdbGet<TMDBPaged<TMDBListItem>>(`/${sd.type}/${sd.id}/recommendations`, { language: locale, page }, "force-cache")
+                .then((r) => ({ type: sd.type, results: r.results ?? [] }))
+                .catch(() => ({ type: sd.type, results: [] as TMDBListItem[] })),
+            ),
           ),
         );
         const hits = new Map<string, { type: MediaType; item: TMDBListItem; n: number }>();
@@ -1397,7 +1405,7 @@ export async function computeUnifiedRecs(params: UnifiedRecsParams): Promise<Uni
               qualityScore(b[1].item.vote_average, b[1].item.vote_count) -
                 qualityScore(a[1].item.vote_average, a[1].item.vote_count),
           )
-          .slice(0, SEED_RECS_VERIFY_MAX);
+          .slice(0, veteranRetrieval ? SEED_RECS_VERIFY_MAX_VETERAN : SEED_RECS_VERIFY_MAX);
         const verified = await fetchGroupWatchlistCandidates({
           saved: ranked.map(([, h]) => ({ tmdbId: h.item.id, mediaType: h.type })),
           locale,

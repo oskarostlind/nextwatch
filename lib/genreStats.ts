@@ -87,6 +87,46 @@ export function mergeGenreStats(list: GenreStats[]): GenreStats {
   return out;
 }
 
+/** Filmgenre → seriegenre på TMDB (serier saknar t.ex. Action, Sci-Fi och Thriller som egna id). */
+const MOVIE_TO_TV_GENRE: Record<number, number> = { 28: 10759, 12: 10759, 878: 10765, 14: 10765, 10752: 10768 };
+const TV_GENRE_IDS = new Set([10759, 16, 35, 80, 99, 18, 10751, 10762, 9648, 10763, 10764, 10765, 10766, 10767, 10768, 37]);
+
+/**
+ * Användarens starkaste genrer för riktade discover-pass, RELATIVT hens snitt
+ * (som språkpoängen). Förut sorterades på (ja − nej), och för en storswipare
+ * som nobbar två tredjedelar av allt blev nästan ingen genre positiv — Oskar
+ * fick bara Historia, som inte ens finns för serier. För serier slås
+ * filmgenrer ihop till seriernas id (Action+Äventyr → Action & Adventure).
+ */
+export function topRelativeGenres(stats: GenreStats, type: "movie" | "tv", n: number): number[] {
+  let p = 0;
+  let t = 0;
+  const merged = new Map<number, { p: number; n: number }>();
+  for (const [k, v] of Object.entries(stats)) {
+    if (!isGenreKey(k)) continue;
+    p += v.p;
+    t += v.p + v.n;
+    let id = Number(k);
+    if (type === "tv") {
+      id = MOVIE_TO_TV_GENRE[id] ?? id;
+      if (!TV_GENRE_IDS.has(id)) continue;
+    }
+    const prev = merged.get(id) ?? { p: 0, n: 0 };
+    merged.set(id, { p: prev.p + v.p, n: prev.n + v.n });
+  }
+  if (t === 0) return [];
+  const base = p / t;
+  return Array.from(merged.entries())
+    .map(([id, v]) => {
+      const total = v.p + v.n;
+      return { id, total, score: ((v.p - base * total) / (total + 4)) * Math.log10(total + 1) };
+    })
+    .filter((g) => g.total >= 20 && g.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, n)
+    .map((g) => g.id);
+}
+
 export function genreStatsSampleSize(stats: GenreStats): number {
   let total = 0;
   for (const [k, v] of Object.entries(stats)) if (isGenreKey(k)) total += v.p + v.n;

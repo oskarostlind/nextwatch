@@ -46,4 +46,21 @@ test.describe("Filmkort", () => {
     await expect(card).toBeHidden();
     await expect(page.getByRole("button", { name: t("discover.removePerson", { name: "Christopher Nolan" }) })).toBeVisible();
   });
+
+  test("alla regissörer syns, inte bara de två första (Four Rooms)", async ({ page }) => {
+    await page.goto("/discover");
+    const search = page.getByRole("textbox", { name: t("discover.searchTitleOrPerson") });
+    const res = waitForApi(page, "/api/tmdb/search", { q: "Four Rooms" });
+    await search.fill("Four Rooms");
+    await res;
+
+    await page.getByTitle("Four Rooms", { exact: true }).first().click();
+    const card = page.getByRole("dialog", { name: startsWith("Four Rooms") });
+    await expect(card).toBeVisible();
+    await expect(card.getByText(exact(t("discover.directedBy")))).toBeVisible();
+    // Fyra regissörer; kortet kapade förut till de två första i TMDB:s lista.
+    for (const name of ["Allison Anders", "Alexandre Rockwell", "Robert Rodriguez", "Quentin Tarantino"]) {
+      await expect(card.getByRole("button", { name: new RegExp(name) })).toBeVisible();
+    }
+  });
 });

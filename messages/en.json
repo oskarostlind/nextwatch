@@ -140,6 +140,7 @@
     "tagActing": "Actor",
     "directedBy": "Director",
     "createdBy": "Created by",
+    "moreDirectors": "+{count} more",
     "cast": "Cast",
     "showMore": "Show more",
     "showLess": "Show less",

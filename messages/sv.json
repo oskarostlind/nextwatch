@@ -140,6 +140,7 @@
     "tagActing": "Skådis",
     "directedBy": "Regi",
     "createdBy": "Skapare",
+    "moreDirectors": "+{count} till",
     "cast": "Skådespelare",
     "showMore": "Visa mer",
     "showLess": "Visa mindre",

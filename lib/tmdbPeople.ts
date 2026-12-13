@@ -50,6 +50,12 @@ export function profileUrl(p: string | null | undefined): string | null {
 type RawCast = { id: number; name: string; character?: string | null; profile_path?: string | null; order?: number };
 type RawCrew = { id: number; name: string; job?: string; profile_path?: string | null };
 
+/** Antologier (Paris je t'aime m.fl.) kan ha 20 regissörer: taket skyddar
+ *  bara mot det. Fyra eller fem är vanligt (Four Rooms, Sin City) och ALLA
+ *  ska med — annars syns titeln i Discover under en regissör som saknas på
+ *  kortet. Kortet fäller ihop långa listor själv (TitleCreditsBlock). */
+const MAX_DIRECTORS = 12;
+
 export async function getTitleCredits(id: number, type: "movie" | "tv", language: string): Promise<TitleCredits> {
   if (type === "movie") {
     const d = await tmdbGet<{ cast?: RawCast[]; crew?: RawCrew[] }>(
@@ -58,7 +64,7 @@ export async function getTitleCredits(id: number, type: "movie" | "tv", language
     const seen = new Set<number>();
     const directors = (d.crew ?? [])
       .filter((c) => c.job === "Director" && !seen.has(c.id) && seen.add(c.id))
-      .slice(0, 2)
+      .slice(0, MAX_DIRECTORS)
       .map((c) => ({ id: c.id, name: c.name, profile: profileUrl(c.profile_path) }));
     return { directors, cast: topCast(d.cast ?? []) };
   }
@@ -72,7 +78,7 @@ export async function getTitleCredits(id: number, type: "movie" | "tv", language
     ),
   ]);
   const directors = (show.created_by ?? [])
-    .slice(0, 2)
+    .slice(0, MAX_DIRECTORS)
     .map((c) => ({ id: c.id, name: c.name, profile: profileUrl(c.profile_path) }));
   const cast = (agg.cast ?? []).map((c) => ({ ...c, character: c.roles?.[0]?.character ?? null }));
   return { directors, cast: topCast(cast) };

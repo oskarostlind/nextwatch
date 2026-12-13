@@ -76,6 +76,7 @@ export function TitleCreditsBlock({
   const t = useTranslations("discover");
   const router = useRouter();
   const credits = useTitleCredits(tmdbId, mediaType);
+  const [allDirectors, setAllDirectors] = useState(false);
   if (!credits || (credits.directors.length === 0 && credits.cast.length === 0)) return null;
 
   const pick = (e: MouseEvent, p: PersonRef, role?: "directing") => {
@@ -89,6 +90,10 @@ export function TitleCreditsBlock({
     router.push(`/discover?${qs.toString()}`);
   };
   const photo = compact ? 44 : 56;
+  // Fyra får plats; fler (antologier) fälls ihop till tre + "+N".
+  const DIRECTORS_SHOWN = 4;
+  const collapsed = !allDirectors && credits.directors.length > DIRECTORS_SHOWN;
+  const directors = collapsed ? credits.directors.slice(0, DIRECTORS_SHOWN - 1) : credits.directors;
 
   return (
     <div className={className} onClick={(e) => e.stopPropagation()}>
@@ -98,7 +103,7 @@ export function TitleCreditsBlock({
             {mediaType === "tv" ? t("createdBy") : t("directedBy")}
           </p>
           <div className="flex flex-wrap gap-1.5">
-            {credits.directors.map((d) => (
+            {directors.map((d) => (
               <button
                 key={d.id}
                 type="button"
@@ -112,6 +117,20 @@ export function TitleCreditsBlock({
                 <ChevronRight className="h-3.5 w-3.5" aria-hidden />
               </button>
             ))}
+            {collapsed && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setAllDirectors(true);
+                }}
+                className={`inline-flex items-center rounded-full border border-cyan-500/40 px-3 py-0.5 font-semibold text-cyan-200 transition hover:bg-cyan-500/20 ${
+                  compact ? "text-xs" : "text-sm"
+                }`}
+              >
+                {t("moreDirectors", { count: credits.directors.length - directors.length })}
+              </button>
+            )}
           </div>
         </div>
       )}

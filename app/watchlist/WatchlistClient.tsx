@@ -1,12 +1,10 @@
 'use client';
 
-import Image from 'next/image';
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Film, Search, Send, Star } from 'lucide-react';
 import Modal from '@/app/components/ui/Modal';
 import PosterImage from '@/app/components/ui/PosterImage';
-import WatchNowButton from '@/app/components/watch/WatchNowButton';
 import type { ShareItem } from '@/app/components/client/ShareTitleModal';
 import {
   RATED_SORT_OPTIONS,
@@ -22,14 +20,6 @@ import {
   type FilterChip,
 } from '@/app/components/discover/Filters';
 import { Button } from '@/app/components/ui/kit';
-import {
-  bestWatchUrl,
-  isPaidOnly,
-  providerGroupsFor,
-  providerWatchUrl,
-  type WatchProviders as Providers,
-} from '@/lib/watchLinks';
-import { useSwipeSettings } from '@/app/components/client/SwipeSettingsProvider';
 import { PosterGridSkeleton } from '@/app/components/ui/Skeletons';
 import { markTitleRated } from '@/lib/swipeDeckStore';
 import {
@@ -44,7 +34,7 @@ import {
 import { WATCHLIST_TOUR_STEPS } from '@/lib/tours/coachSteps';
 import { toggleKeywordGroup } from '@/lib/subgenres';
 import { useTranslations } from "next-intl";
-import { ClampedPlot, TitleCreditsBlock } from "@/app/components/title/TitleCredits";
+import TitleDetailCard from "@/app/components/title/TitleDetailCard";
 
 // Allt nedan renderas bakom ett booleskt state (eller bara när det finns data),
 // så det behöver inte ligga i förstaladdningens bundle. ssr:false — de är
@@ -61,10 +51,6 @@ const CoachMarkTour = dynamic(() => import('@/app/components/client/tours/CoachM
 
 type Tab = 'watchlist' | 'ratings';
 
-type ProvidersResp = { ok: boolean; region?: string; providers: Providers | null };
-
-type Detail = { overview?: string };
-
 /** Betyg-flikens kort öppnar samma detaljmodal som watchlisten — inte bara betyget. */
 function ratedToWatchItem(it: RatedItem): WatchItem {
   return {
@@ -76,29 +62,13 @@ function ratedToWatchItem(it: RatedItem): WatchItem {
   };
 }
 
-async function fetchProviders(id: number, tmdbType: 'movie' | 'tv'): Promise<ProvidersResp> {
-  const res = await fetch(`/api/tmdb/watch-providers?id=${id}&type=${tmdbType}`, { cache: 'no-store' });
-  return (await res.json()) as ProvidersResp;
-}
-
-async function fetchDetail(id: number, tmdbType: 'movie' | 'tv'): Promise<Detail> {
-  const res = await fetch(`/api/watchlist/detail?id=${id}&type=${tmdbType}`, { cache: 'no-store' });
-  if (!res.ok) return {};
-  return (await res.json()) as Detail;
-}
-
 export default function WatchlistClient({ items: initial }: { items?: WatchItem[] }) {
   const t = useTranslations("watchlist");
-  const tw = useTranslations("watch");
-  const { showPaidOptions } = useSwipeSettings();
   const [items, setItems] = useState<WatchItem[]>(initial ?? []);
   // Klient-hämtad lista (sidan server-renderar inte längre datan): sant tills
   // första svaret, så tomt-läget inte ljuger under laddning.
   const [wlLoading, setWlLoading] = useState(initial === undefined);
   const [active, setActive] = useState<WatchItem | null>(null);
-  const [providers, setProviders] = useState<Providers | null>(null);
-  const [detail, setDetail] = useState<Detail>({});
-  const [loading, setLoading] = useState(false);
   const [q, setQ] = useState('');
 
   // Betyg-fliken: lazy-hämtas första gången fliken öppnas.
@@ -381,16 +351,8 @@ export default function WatchlistClient({ items: initial }: { items?: WatchItem[
       });
   }
 
-  const open = useCallback(async (item: WatchItem) => {
+  const open = useCallback((item: WatchItem) => {
     setActive(item);
-    setLoading(true);
-    try {
-      const [p, d] = await Promise.all([fetchProviders(item.id, item.tmdbType), fetchDetail(item.id, item.tmdbType)]);
-      setProviders(p.ok ? p.providers : null);
-      setDetail(d);
-    } finally {
-      setLoading(false);
-    }
   }, []);
 
   const remove = useCallback(async (item: WatchItem) => {
@@ -409,23 +371,7 @@ export default function WatchlistClient({ items: initial }: { items?: WatchItem[
 
   const close = useCallback(() => {
     setActive(null);
-    setProviders(null);
-    setDetail({});
   }, []);
-
-  const providerGroups = useMemo(
-    () => providerGroupsFor(providers, showPaidOptions),
-    [providers, showPaidOptions]
-  );
-
-  const paidOnly = useMemo(() => isPaidOnly(providers, showPaidOptions), [providers, showPaidOptions]);
-
-  // "Kolla nu" ska öppna streamingtjänsten direkt (universal link → appen på mobil),
-  // inte TMDB:s watch-sida. TMDB-länken är bara sista fallback.
-  const watchUrl = useMemo(() => {
-    if (!active) return undefined;
-    return bestWatchUrl(providers, active.title, showPaidOptions);
-  }, [providers, active, showPaidOptions]);
 
   return (
     <>
@@ -610,143 +556,58 @@ export default function WatchlistClient({ items: initial }: { items?: WatchItem[
       )}
 
       <Modal open={Boolean(active)} onClose={close} labelledBy="watchlist-modal-title">
-        {active && (
-          <div className="flex flex-col gap-4 md:flex-row">
-            <div className="relative mx-auto h-[320px] w-[220px] shrink-0 overflow-hidden rounded-2xl md:mx-0">
-              <Image src={active.posterUrl} alt={active.title} fill sizes="220px" className="object-cover" />
-            </div>
-
-            <div className="min-w-0 flex-1">
-              <h2 id="watchlist-modal-title" className="text-xl font-bold text-white">
-                {active.title}{active.year ? ` (${active.year})` : ''}
-              </h2>
-              <p className="mt-1 text-sm text-neutral-300">
-                {[
-                  typeof active.rating === 'number'
-                    ? t('tmdbRating', { value: active.rating.toFixed(1) })
-                    : null,
-                  typeof userRatingFor(active.id, active.tmdbType) === 'number'
-                    ? t('yourRating', { value: String(userRatingFor(active.id, active.tmdbType)) })
-                    : null,
-                ]
-                  .filter(Boolean)
-                  .join(' · ') || t('noRating')}
-              </p>
-
-              <TitleCreditsBlock tmdbId={active.id} mediaType={active.tmdbType} className="mt-4" />
-              <ClampedPlot
-                className="mt-3 text-neutral-200"
-                text={loading ? null : detail.overview}
-                fallback={loading ? t("loadingInfo") : t("noDescription")}
-              />
-
-              <div className="mt-4 space-y-3">
-                {providerGroups.length === 0 && !loading && (
-                  <p className="text-sm text-neutral-400">
-                    {paidOnly ? tw("paidOnly") : t("noStreamingData")}
-                  </p>
-                )}
-                {providerGroups.map(({ labelKey, list }) => (
-                  <div key={labelKey}>
-                    <p className="mb-2 text-xs uppercase tracking-widest text-cyan-400/80">{tw(`group.${labelKey}`)}</p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {list.map((p) => {
-                        const href = providerWatchUrl(p.provider_name, active.title);
-                        const inner = (
-                          <>
-                            {p.logo_path && (
-                              <span className="relative inline-block h-5 w-5 overflow-hidden rounded">
-                                <Image
-                                  src={`https://image.tmdb.org/t/p/w92${p.logo_path}`}
-                                  alt={p.provider_name}
-                                  fill
-                                  sizes="20px"
-                                  className="object-contain"
-                                />
-                              </span>
-                            )}
-                            {p.provider_name}
-                          </>
-                        );
-                        const cls =
-                          'inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-sm text-neutral-200';
-                        return href ? (
-                          <a
-                            key={p.provider_name}
-                            href={href}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className={`${cls} transition hover:border-cyan-400/40 hover:bg-cyan-400/10`}
-                            title={t('openProvider', { provider: p.provider_name })}
-                          >
-                            {inner}
-                          </a>
-                        ) : (
-                          <span key={p.provider_name} className={cls} title={p.provider_name}>
-                            {inner}
-                          </span>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="mt-5 flex flex-wrap gap-2">
-                <WatchNowButton
-                  url={watchUrl}
-                  follow={loading ? undefined : { tmdbId: active.id, mediaType: active.tmdbType, title: active.title }}
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    const it = active;
-                    close();
-                    setShareItem({
-                      tmdbId: it.id,
-                      mediaType: it.tmdbType,
-                      title: it.title,
-                      year: it.year ?? null,
-                      poster: it.posterUrl.startsWith('data:') ? null : it.posterUrl,
-                    });
-                  }}
-                  className="inline-flex items-center gap-2 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-4 py-2.5 text-sm font-semibold text-cyan-200 transition hover:bg-cyan-500/20"
-                >
-                  {t("tipFriend")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    // Har titeln redan ett betyg öppnas ändra-flödet (med "Ta bort
-                    // betyg"), annars nybetygsättning.
-                    const current = userRatingFor(active.id, active.tmdbType);
-                    close();
-                    if (typeof current === 'number') {
-                      setEditing({
-                        tmdbId: active.id,
-                        mediaType: active.tmdbType,
-                        title: active.title,
-                        year: active.year ?? null,
-                        poster: active.posterUrl.startsWith('data:') ? null : active.posterUrl,
-                        genreIds: active.genreIds ?? [],
-                        userRating: current,
-                      });
-                    } else {
-                      setRateFromWl(active);
-                    }
-                  }}
-                  className="inline-flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-sm font-semibold text-amber-200 transition hover:bg-amber-500/20"
-                >
-                  <Star className="h-4 w-4" />
-                  {t('rate')}
-                  {typeof userRatingFor(active.id, active.tmdbType) === 'number'
-                    ? ` (${userRatingFor(active.id, active.tmdbType)}/10)`
-                    : ''}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        {active && (() => {
+          const inList = items.some((x) => x.id === active.id && x.tmdbType === active.tmdbType);
+          return (
+          <TitleDetailCard
+            item={{
+              tmdbId: active.id,
+              mediaType: active.tmdbType,
+              title: active.title,
+              year: active.year ?? null,
+              poster: active.posterUrl.startsWith('data:') ? null : active.posterUrl,
+              voteAverage: active.rating ?? null,
+            }}
+            headingId="watchlist-modal-title"
+            // I listan → "Sparad" (samma knapprad som överallt). Öppnad från
+            // Betyg-fliken = redan sedd, då finns inget att spara.
+            saved={inList}
+            onSave={inList ? () => {} : undefined}
+            userRating={userRatingFor(active.id, active.tmdbType)}
+            onRate={() => {
+              // Har titeln redan ett betyg öppnas ändra-flödet (med "Ta bort
+              // betyg"), annars nybetygsättning.
+              const it = active;
+              const current = userRatingFor(it.id, it.tmdbType);
+              close();
+              if (typeof current === 'number') {
+                setEditing({
+                  tmdbId: it.id,
+                  mediaType: it.tmdbType,
+                  title: it.title,
+                  year: it.year ?? null,
+                  poster: it.posterUrl.startsWith('data:') ? null : it.posterUrl,
+                  genreIds: it.genreIds ?? [],
+                  userRating: current,
+                });
+              } else {
+                setRateFromWl(it);
+              }
+            }}
+            onShare={() => {
+              const it = active;
+              close();
+              setShareItem({
+                tmdbId: it.id,
+                mediaType: it.tmdbType,
+                title: it.title,
+                year: it.year ?? null,
+                poster: it.posterUrl.startsWith('data:') ? null : it.posterUrl,
+              });
+            }}
+          />
+          );
+        })()}
       </Modal>
 
       <RatingModal

@@ -26,3 +26,16 @@ export function releaseTour(id: TourId): void {
 export function tourLockHeldBy(): TourId | null {
   return active;
 }
+
+// Genomgångar som visats under den här sidladdningen. Gruppfliken använder det
+// så att "Bjud in vänner" inte kommer direkt efter "Skapa eller gå med" (och
+// konto-puffen) — den väntar till nästa besök.
+const shownThisLoad = new Set<TourId>();
+
+export function markTourShown(id: TourId): void {
+  shownThisLoad.add(id);
+}
+
+export function tourShownThisLoad(id: TourId): boolean {
+  return shownThisLoad.has(id);
+}

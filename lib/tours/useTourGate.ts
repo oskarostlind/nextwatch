@@ -18,7 +18,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { LEGACY_GUIDE_KEYS, TOUR_VERSIONS, type TourId } from "./registry";
 import { TOUR_PROGRESS_EVENT, ackTour, fetchTourProgress } from "./progress";
-import { releaseTour, tryAcquireTour } from "./lock";
+import { markTourShown, releaseTour, tryAcquireTour } from "./lock";
 
 export type TourGateState = "loading" | "show" | "hidden";
 
@@ -159,7 +159,10 @@ export function useTourGate(tourId: TourId, options: TourGateOptions = {}) {
       }
       timer = window.setTimeout(() => {
         if (ignore) return;
-        setState(tryAcquireTour(tourId) ? "show" : "hidden");
+        if (tryAcquireTour(tourId)) {
+          markTourShown(tourId);
+          setState("show");
+        } else setState("hidden");
       }, delayMs);
     });
 

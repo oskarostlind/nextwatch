@@ -131,7 +131,8 @@
     "series": "Serie",
     "somethingWentWrong": "Något gick fel. Försök igen.",
     "unknown": "Okänd",
-    "yes": "Ja"
+    "yes": "Ja",
+    "guest": "Gäst"
   },
   "discover": {
     "removePerson": "Ta bort {name}",
@@ -494,7 +495,9 @@
         "more": "+{n}"
       },
       "toastStarted": "{name} startade {group}"
-    }
+    },
+    "leaveConfirm": "Lämna gruppen? Du kan gå med igen med koden så länge gruppen finns kvar.",
+    "leaveConfirmYes": "Ja, lämna"
   },
   "groupMatches": {
     "noDescription": "Ingen beskrivning tillgänglig.",
@@ -813,7 +816,8 @@
     "skip": "Hoppa över",
     "pickToRate": "Välj ett betyg",
     "ratingLow": "Inte för mig",
-    "ratingHigh": "Älskade den"
+    "ratingHigh": "Älskade den",
+    "saveRatingEmpty": "Spara betyg"
   },
   "nav": {
     "discover": "Utforska",
@@ -1055,7 +1059,8 @@
     "validationRequired": "Fyll i namn och födelsedatum. Användarnamn måste vara tomt eller 3–20 tecken (a–z, 0–9, _, .).",
     "adPrivacyTitle": "Annonser och integritet",
     "adPrivacyHint": "Ändra eller återkalla ditt samtycke till hur annonspartners får använda dina uppgifter.",
-    "adPrivacyButton": "Ändra annonssamtycke"
+    "adPrivacyButton": "Ändra annonssamtycke",
+    "dobGuestHint": "Fyll i ditt födelsedatum så rekommendationerna passar din ålder."
   },
   "push": {
     "dailyRec": {
@@ -1961,7 +1966,7 @@
     "runtimeHm": "{h} h {m} min",
     "runtimeEpisode": "{min} min/avsnitt",
     "providersAria": "Finns på",
-    "openIn": "Öppna i {service}",
+    "openIn": "Kolla på {service}",
     "showInfo": "Visa info",
     "hideInfo": "Dölj info",
     "save": "Spara i min lista",
@@ -2141,7 +2146,7 @@
     "thinking": {
       "reading": "{count, plural, one {Läser ditt gilla …} other {Läser dina # gilla …}}",
       "title": "Tänker …",
-      "sub": "Jämför upp till 30 titlar – både sådant du sparat och nytt"
+      "sub": "Jämför upp till 30 titlar utifrån din smak"
     },
     "card": {
       "eyebrow": "Kvällens val"
@@ -2205,5 +2210,22 @@
     "body": "Sidan du letar efter finns inte. Länken kan vara gammal eller felstavad.",
     "swipe": "Börja swipa",
     "home": "Till startsidan"
+  },
+  "titleCard": {
+    "watchOn": "Kolla på {service}",
+    "watchNow": "Kolla nu",
+    "save": "Spara",
+    "saved": "Sparad",
+    "rate": "Betygsätt",
+    "yourRating": "Ditt betyg {rating}",
+    "share": "Tipsa en vän",
+    "trailer": "Trailer",
+    "runtime": "{min} min",
+    "runtimeHm": "{h} h {m} min",
+    "runtimeEpisode": "{min} min/avsnitt",
+    "noStreamingData": "Ingen strömningsinfo för din region just nu.",
+    "loadingInfo": "Hämtar info …",
+    "noDescription": "Ingen beskrivning ännu.",
+    "remove": "Ta bort"
   }
 }

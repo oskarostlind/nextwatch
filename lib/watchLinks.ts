@@ -161,3 +161,25 @@ export function bestWatchUrl(
   if (showPaidOptions) return providers.link;
   return candidates.length > 0 ? providers.link : undefined;
 }
+
+/**
+ * Som bestWatchUrl, men med tjänstens namn när länken går till en bestämd
+ * tjänst — filmkortets huvudknapp säger "Kolla på Netflix" i stället för ett
+ * anonymt "Kolla nu". name är null när länken bara är TMDB:s watch-sida.
+ */
+export function bestWatchTarget(
+  providers: WatchProviders | null | undefined,
+  title: string,
+  showPaidOptions: boolean
+): { url: string; name: string | null } | null {
+  if (!providers) return null;
+  const candidates: WatchProviderEntry[] = showPaidOptions
+    ? [...(providers.flatrate ?? []), ...topPaidProviders(providers)]
+    : [...(providers.flatrate ?? [])];
+  for (const p of candidates) {
+    const url = providerWatchUrl(p.provider_name, title);
+    if (url) return { url, name: p.provider_name };
+  }
+  const fallback = bestWatchUrl(providers, title, showPaidOptions);
+  return fallback ? { url: fallback, name: null } : null;
+}

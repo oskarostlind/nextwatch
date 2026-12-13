@@ -14,6 +14,7 @@ import { hydrateSocialInitial, refreshSocial, refreshSocialFresh } from "@/lib/s
 import { getGroupSeed, setGroupSeed, subscribeGroupSeed } from "@/lib/activeGroupSeed";
 import { useSocial } from "@/app/components/client/SocialProvider";
 import CoachMarkTour from "@/app/components/client/tours/CoachMarkTour";
+import { tourShownThisLoad } from "@/lib/tours/lock";
 import { GROUP_ACTIVE_STEPS, GROUPS_START_STEPS } from "@/lib/tours/coachSteps";
 import type { PublicMember } from "../GroupClient";
 import { useTranslations } from "next-intl";
@@ -30,6 +31,7 @@ import QuickStartSheet from "./QuickStartSheet";
 import SaveQuickStartSheet from "./SaveQuickStartSheet";
 import PendingInviteRows, { type PendingInvitee } from "./PendingInviteRows";
 import { PersonAvatar, SettingsChips, fetchPresets } from "./QuickStartParts";
+import { displayNameOrGuest } from "@/lib/guestName";
 
 // Premiumarket (PlanPicker + PlanLegal, 3.1.2c) för "Lås upp" i apparna.
 // Laddas bara när det behövs — samma mönster som swipe-sidan.
@@ -206,6 +208,7 @@ function seedFromStart(resp: Extract<PresetStartResp, { ok: true }>, preset: Pre
 
 export default function GroupTab({ initialCode, initialMembers, initialMeUserId }: Props) {
   const t = useTranslations("group");
+  const tc = useTranslations("common");
   const router = useRouter();
   const [code, setCode] = useState<string | null>(initialCode);
   const [error, setError] = useState<string | null>(null);
@@ -522,10 +525,12 @@ export default function GroupTab({ initialCode, initialMembers, initialMeUserId 
       }
     );
 
+  // Lämna bekräftas i raden (ingen window.confirm — blockerar WebView:n).
+  const [confirmLeave, setConfirmLeave] = useState(false);
   const handleLeave = () => 
     void handleAction(
       () => apiCall<{ success: boolean }>("/api/group/leave", {}, t("networkError")),
-      () => { setGroupSeed(null); setCode(null); void refreshSocial(); router.refresh(); }
+      () => { setConfirmLeave(false); setGroupSeed(null); setCode(null); void refreshSocial(); router.refresh(); }
     );
 
   const startGroupSwipe = () => {
@@ -594,7 +599,8 @@ export default function GroupTab({ initialCode, initialMembers, initialMeUserId 
     // (servern godtar väntande inbjudna som memberIds). Bara på serverns
     // besked om "saved" (fröet vet inte alltid).
     const canSave = members.length + pending.length >= 2 && livePending !== null && !livePending.saved;
-    const memberLabel = (m: PublicMember) => m.displayName ?? m.username ?? t("unknown");
+    const memberLabel = (m: PublicMember) =>
+      displayNameOrGuest(m.displayName, tc("guest")) ?? m.username ?? t("unknown");
 
     return (
       <div className="flex flex-col gap-3.5">
@@ -682,7 +688,7 @@ export default function GroupTab({ initialCode, initialMembers, initialMeUserId 
                         {isCreator ? (
                           <button
                             type="button"
-                            aria-label={t("removeMemberAria", { name: m.displayName ?? m.username ?? t("member") })}
+                            aria-label={t("removeMemberAria", { name: displayNameOrGuest(m.displayName, tc("guest")) ?? m.username ?? t("member") })}
                             title={t("removeFromGroup")}
                             onClick={() => void removeMember(m.userId)}
                             className="relative flex h-7 w-7 items-center justify-center rounded-full border border-rose-500/20 text-rose-400 transition after:absolute after:-inset-2 hover:bg-rose-500/10"
@@ -711,13 +717,36 @@ export default function GroupTab({ initialCode, initialMembers, initialMeUserId 
           </button>
           <button
             type="button"
-            onClick={handleLeave}
-            disabled={busy}
+            onClick={() => setConfirmLeave(true)}
+            disabled={busy || confirmLeave}
             className="h-11 rounded-xl border border-rose-400/35 bg-transparent text-sm text-rose-300 transition hover:bg-rose-500/10 disabled:opacity-50"
           >
             {t("leave")}
           </button>
         </div>
+
+        {confirmLeave && (
+          <div role="alertdialog" aria-labelledby="leave-confirm-title" className="rounded-xl border border-rose-400/30 bg-rose-500/[0.07] p-3">
+            <p id="leave-confirm-title" className="text-sm text-white/85">{t("leaveConfirm")}</p>
+            <div className="mt-2.5 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmLeave(false)}
+                className="h-10 rounded-lg border border-white/15 text-sm text-white transition hover:bg-white/5"
+              >
+                {tc("cancel")}
+              </button>
+              <button
+                type="button"
+                onClick={handleLeave}
+                disabled={busy}
+                className="h-10 rounded-lg bg-rose-500 text-sm font-semibold text-white transition hover:bg-rose-400 disabled:opacity-50"
+              >
+                {t("leaveConfirmYes")}
+              </button>
+            </div>
+          </div>
+        )}
 
         {canSave && (
           <button
@@ -791,7 +820,13 @@ export default function GroupTab({ initialCode, initialMembers, initialMeUserId 
         {/* Bjud in / inställningar / starta swipe förklaras först när man
             FAKTISKT är med i en grupp — tidigare pekade de på knappar som inte
             fanns, och varje saknat mål gav 3,5 sekunder tom ruta. */}
-        <CoachMarkTour tourId="group-active-tour" steps={GROUP_ACTIVE_STEPS} forceAliases={["groups-tour"]} />
+        <CoachMarkTour
+          tourId="group-active-tour"
+          steps={GROUP_ACTIVE_STEPS}
+          forceAliases={["groups-tour"]}
+          // Nyss visad "Skapa eller gå med" + konto-puff räcker för ett besök.
+          enabled={!tourShownThisLoad("groups-tour")}
+        />
       </div>
     );
   }

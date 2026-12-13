@@ -2,26 +2,21 @@
 
 // Matchningar-fliken: gruppens matchhistorik (från GroupMatch, se lib/push.ts
 // notifyGroupMatchIfNeeded) i stället för matchrutan som bara visar EN
-// okvitterad kandidat och sedan försvinner. Detaljvyn återanvänder samma
-// providerGroupsFor/bestWatchUrl-uppslag och Modal/WatchNowButton som
-// watchlisten, så "Kolla nu" alltid länkar till den riktiga tjänsten.
+// okvitterad kandidat och sedan försvinner. Detaljvyn är samma filmkort
+// (TitleDetailCard) som i Discover och Watchlist.
 
-import { useMemo, useState } from "react";
-import Image from "next/image";
+import { useState } from "react";
+import dynamic from "next/dynamic";
 import Modal from "@/app/components/ui/Modal";
 import PosterImage from "@/app/components/ui/PosterImage";
 import { PosterGridSkeleton } from "@/app/components/ui/Skeletons";
-import WatchNowButton from "@/app/components/watch/WatchNowButton";
-import { useSwipeSettings } from "@/app/components/client/SwipeSettingsProvider";
 import { useTranslations } from "next-intl";
-import { ClampedPlot, TitleCreditsBlock } from "@/app/components/title/TitleCredits";
-import {
-  bestWatchUrl,
-  isPaidOnly,
-  providerGroupsFor,
-  providerWatchUrl,
-  type WatchProviders,
-} from "@/lib/watchLinks";
+import TitleDetailCard from "@/app/components/title/TitleDetailCard";
+import type { ShareItem } from "@/app/components/client/ShareTitleModal";
+import { notify } from "@/app/components/lib/notify";
+import type { WatchProviders } from "@/lib/watchLinks";
+
+const ShareTitleModal = dynamic(() => import("@/app/components/client/ShareTitleModal"), { ssr: false });
 
 export type GroupMatchItem = {
   tmdbId: number;
@@ -48,17 +43,36 @@ export default function MatchesTab({
   items: GroupMatchItem[] | null;
 }) {
   const t = useTranslations("groupMatches");
-  const tw = useTranslations("watch");
-  const { showPaidOptions } = useSwipeSettings();
+  const td = useTranslations("discover");
   const [active, setActive] = useState<GroupMatchItem | null>(null);
+  const [shareItem, setShareItem] = useState<ShareItem | null>(null);
+  const [savedKeys, setSavedKeys] = useState<Record<string, boolean>>({});
+  const [savingKey, setSavingKey] = useState<string | null>(null);
 
-  const providers = active?.providers ?? null;
-  const providerGroups = useMemo(() => providerGroupsFor(providers, showPaidOptions), [providers, showPaidOptions]);
-  const paidOnly = useMemo(() => isPaidOnly(providers, showPaidOptions), [providers, showPaidOptions]);
-  const watchUrl = useMemo(
-    () => (active ? bestWatchUrl(providers, active.title, showPaidOptions) : undefined),
-    [providers, active, showPaidOptions]
-  );
+  const keyOf = (it: GroupMatchItem) => `${it.tmdbType}_${it.tmdbId}`;
+  const save = async (it: GroupMatchItem) => {
+    const k = keyOf(it);
+    setSavingKey(k);
+    try {
+      const res = await fetch("/api/watchlist/like", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tmdbId: it.tmdbId,
+          mediaType: it.tmdbType,
+          title: it.title,
+          year: it.year ? String(it.year) : null,
+          poster: it.poster,
+        }),
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      setSavedKeys((m) => ({ ...m, [k]: true }));
+    } catch {
+      notify(td("watchlistFailed"));
+    } finally {
+      setSavingKey(null);
+    }
+  };
 
   if (!code) {
     return (
@@ -118,89 +132,35 @@ export default function MatchesTab({
 
       <Modal open={active !== null} onClose={() => setActive(null)} labelledBy="group-match-modal-title">
         {active && (
-          <div className="flex flex-col gap-4 md:flex-row">
-            <div className="relative mx-auto h-[320px] w-[220px] shrink-0 overflow-hidden rounded-2xl md:mx-0">
-              {posterUrl(active.poster) ? (
-                <Image src={posterUrl(active.poster)!} alt={active.title} fill sizes="220px" className="object-cover" />
-              ) : (
-                <div className="flex h-full items-center justify-center bg-neutral-800 text-neutral-400">{t("noImage")}</div>
-              )}
-            </div>
-
-            <div className="min-w-0 flex-1">
-              <h2 id="group-match-modal-title" className="text-xl font-bold text-white">
-                {active.title}
-                {active.year ? ` (${active.year})` : ""}
-              </h2>
-              {typeof active.rating === "number" && (
-                <p className="mt-1 text-sm text-neutral-300">Betyg: {active.rating.toFixed(1)}</p>
-              )}
-
-              <TitleCreditsBlock tmdbId={active.tmdbId} mediaType={active.tmdbType} className="mt-4" />
-              <ClampedPlot className="mt-3 text-neutral-200" text={active.overview} fallback={t("noDescription")} />
-
-              <div className="mt-4 space-y-3">
-                {providerGroups.length === 0 && (
-                  <p className="text-sm text-neutral-400">
-                    {paidOnly ? tw("paidOnly") : t("noStreamingData")}
-                  </p>
-                )}
-                {providerGroups.map(({ labelKey, list }) => (
-                  <div key={labelKey}>
-                    <p className="mb-2 text-xs uppercase tracking-widest text-cyan-400/80">{tw(`group.${labelKey}`)}</p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {list.map((p) => {
-                        const href = providerWatchUrl(p.provider_name, active.title);
-                        const inner = (
-                          <>
-                            {p.logo_path && (
-                              <span className="relative inline-block h-5 w-5 overflow-hidden rounded">
-                                <Image
-                                  src={`https://image.tmdb.org/t/p/w92${p.logo_path}`}
-                                  alt={p.provider_name}
-                                  fill
-                                  sizes="20px"
-                                  className="object-contain"
-                                />
-                              </span>
-                            )}
-                            {p.provider_name}
-                          </>
-                        );
-                        const cls =
-                          "inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-sm text-neutral-200";
-                        return href ? (
-                          <a
-                            key={p.provider_name}
-                            href={href}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className={`${cls} transition hover:border-cyan-400/40 hover:bg-cyan-400/10`}
-                            title={t("openProvider", { provider: p.provider_name })}
-                          >
-                            {inner}
-                          </a>
-                        ) : (
-                          <span key={p.provider_name} className={cls} title={p.provider_name}>
-                            {inner}
-                          </span>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="mt-5">
-                <WatchNowButton
-                  url={watchUrl}
-                  follow={{ tmdbId: active.tmdbId, mediaType: active.tmdbType, title: active.title }}
-                />
-              </div>
-            </div>
-          </div>
+          <TitleDetailCard
+            item={{
+              tmdbId: active.tmdbId,
+              mediaType: active.tmdbType,
+              title: active.title,
+              year: active.year ? String(active.year) : null,
+              poster: posterUrl(active.poster) ?? null,
+              voteAverage: active.rating,
+              overview: active.overview,
+            }}
+            headingId="group-match-modal-title"
+            saved={Boolean(savedKeys[keyOf(active)])}
+            saving={savingKey === keyOf(active)}
+            onSave={() => void save(active)}
+            onShare={() => {
+              const it = active;
+              setActive(null);
+              setShareItem({
+                tmdbId: it.tmdbId,
+                mediaType: it.tmdbType,
+                title: it.title,
+                year: it.year ? String(it.year) : null,
+                poster: posterUrl(it.poster) ?? null,
+              });
+            }}
+          />
         )}
       </Modal>
+      <ShareTitleModal open={shareItem !== null} item={shareItem} onClose={() => setShareItem(null)} />
     </>
   );
 }

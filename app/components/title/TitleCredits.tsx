@@ -78,12 +78,14 @@ export function TitleCreditsBlock({
   const credits = useTitleCredits(tmdbId, mediaType);
   if (!credits || (credits.directors.length === 0 && credits.cast.length === 0)) return null;
 
-  const pick = (e: MouseEvent, p: PersonRef) => {
+  const pick = (e: MouseEvent, p: PersonRef, role?: "directing") => {
     // Swipe- och matchkorten vänds vid klick: personen ska inte vända kortet.
     e.stopPropagation();
-    const ref = { id: p.id, name: p.name, profile: p.profile };
+    const ref: PersonRef = { id: p.id, name: p.name, profile: p.profile, ...(role ? { role } : {}) };
     if (onPerson) return onPerson(ref, mediaType);
     const qs = new URLSearchParams({ person: String(p.id), personName: p.name, type: mediaType });
+    if (p.profile) qs.set("personPhoto", p.profile);
+    if (role) qs.set("personRole", role);
     router.push(`/discover?${qs.toString()}`);
   };
   const photo = compact ? 44 : 56;
@@ -100,7 +102,7 @@ export function TitleCreditsBlock({
               <button
                 key={d.id}
                 type="button"
-                onClick={(e) => pick(e, d)}
+                onClick={(e) => pick(e, d, "directing")}
                 className={`inline-flex items-center gap-2 rounded-full border border-cyan-500/40 bg-cyan-500/10 py-0.5 pl-0.5 pr-2.5 font-semibold text-cyan-100 transition hover:bg-cyan-500/20 ${
                   compact ? "text-xs" : "text-sm"
                 }`}

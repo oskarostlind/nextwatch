@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
-import { CalendarClock, ChevronUp, Eye, Heart, Send, X } from "lucide-react";
+import { CalendarClock, ChevronUp, Eye, Heart, X } from "lucide-react";
 import {
   animate,
   motion,
@@ -24,6 +24,7 @@ import { Button } from "@/app/components/ui/kit";
 import { useSoloSwipeDeck } from "@/app/recs/SwipeDeckProvider";
 import type { SwipeCard, SwipeProviders, Trailer } from "@/lib/swipeDeck";
 import { ClampedPlot, TitleCreditsBlock } from "@/app/components/title/TitleCredits";
+import { ProviderGroups, TitleActions, TitleMeta } from "@/app/components/title/TitleParts";
 import { PROVIDERS } from "@/lib/providers";
 import { hideFor7Days, markSeen, unhide, unmarkSeen } from "@/lib/swipeDeck";
 import { getSoloDeckSnapshot, hasSoloCard, pinSoloCard } from "@/lib/swipeDeckStore";
@@ -37,7 +38,7 @@ import { initAdMobIfEligible, registerSwipeForAds } from "@/lib/admobAds";
 import { emitGroupVoted } from "@/lib/groupVoteEvent";
 import { notify } from "@/app/components/lib/notify";
 import {
-  bestWatchUrl,
+  bestWatchTarget,
   isPaidOnly,
   providerGroupsFor,
   providerWatchUrl,
@@ -46,9 +47,7 @@ import {
 import { useSwipeSettings } from "@/app/components/client/SwipeSettingsProvider";
 import { saveSwipeSettings } from "@/lib/swipeSettingsStore";
 import type { SwipeMediaFilter } from "@/lib/swipeMediaFilter";
-import WatchNowButton from "@/app/components/watch/WatchNowButton";
 import { matchService } from "@/lib/serviceMatch";
-import TrailerButton from "@/app/components/watch/TrailerButton";
 import type { GroupMatchItem as MatchOverlayItem } from "@/app/components/ui/MatchOverlay";
 import { maybeTriggerAdUpsell, openPremiumUpsell } from "@/lib/adUpsellEvent";
 import { CardSkeleton } from "@/app/components/ui/Skeletons";
@@ -1807,7 +1806,7 @@ function Back({
   const isUpcoming = card.kind === "upcoming";
   const providerGroups = isUpcoming ? [] : providerGroupsFor(card.providers, showPaidOptions);
   const paidOnly = !isUpcoming && isPaidOnly(card.providers, showPaidOptions);
-  const watchUrl = bestWatchUrl(card.providers, card.title, showPaidOptions);
+  const watchTarget = bestWatchTarget(card.providers, card.title, showPaidOptions);
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden rounded-2xl bg-neutral-950">
@@ -1839,10 +1838,6 @@ function Back({
                 </span>
               ) : null}
             </div>
-          ) : typeof card.rating === "number" ? (
-            <div className="mt-1 inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-400/40">
-              ★ {card.rating.toFixed(1)} / 10
-            </div>
           ) : null}
         </div>
       </div>
@@ -1852,18 +1847,14 @@ function Back({
           första sessionens progress-rad) krympte den till 0 px medan genrer,
           "Därför" och tjänster behöll sin höjd, och texten syntes inte alls. */}
       <BackScroll>
-      {card.genres && card.genres.length > 0 ? (
-        <div className="flex flex-wrap gap-1.5 px-3 pt-2">
-          {card.genres.slice(0, 5).map((g) => (
-            <span
-              key={g}
-              className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[11px] text-neutral-300"
-            >
-              {g}
-            </span>
-          ))}
-        </div>
-      ) : null}
+      {/* Betyg + genrer på samma rad och i samma format som filmkortet i
+          Discover/Watchlist (TitleParts.tsx). */}
+      <TitleMeta
+        rating={isUpcoming ? null : card.rating}
+        genres={card.genres}
+        mediaType={card.mediaType}
+        className="px-3 pt-2"
+      />
 
       {card.reasons && card.reasons.length > 0 ? (
         <div className="mx-3 mt-2 rounded-lg border border-cyan-500/20 bg-cyan-500/5 px-3 py-2">
@@ -1881,54 +1872,7 @@ function Back({
       <ClampedPlot className="px-3 py-2 text-neutral-200/90" text={card.overview} fallback={t("noDescription")} />
 
       {card.providers !== undefined && providerGroups.length > 0 ? (
-        <div className="space-y-2 border-t border-white/5 px-3 py-2" onClick={(e) => e.stopPropagation()}>
-          {providerGroups.map(({ labelKey, list }) => (
-            <div key={labelKey}>
-              <p className="mb-1 text-[10px] font-semibold uppercase tracking-widest text-cyan-400/70">
-                {tw(`group.${labelKey}`)}
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {list.map((p) => {
-                  const href = providerWatchUrl(p.provider_name, card.title);
-                  const inner = (
-                    <>
-                      {p.logo_path ? (
-                        <span className="relative inline-block h-4 w-4 overflow-hidden rounded">
-                          <Image
-                            src={`https://image.tmdb.org/t/p/w92${p.logo_path}`}
-                            alt=""
-                            fill
-                            sizes="16px"
-                            className="object-contain"
-                          />
-                        </span>
-                      ) : null}
-                      <span className="text-[11px]">{p.provider_name}</span>
-                    </>
-                  );
-                  const cls =
-                    "inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-neutral-200";
-                  return href ? (
-                    <a
-                      key={p.provider_name}
-                      href={href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={`${cls} transition hover:border-cyan-400/40 hover:bg-cyan-400/10`}
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      {inner}
-                    </a>
-                  ) : (
-                    <span key={p.provider_name} className={cls}>
-                      {inner}
-                    </span>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
+        <ProviderGroups groups={providerGroups} title={card.title} className="border-t border-white/5 px-3 py-2" />
       ) : null}
 
       {paidOnly ? (
@@ -1945,28 +1889,16 @@ function Back({
 
       {/* pb-14 med dockInset: "Kolla nu"/trailer/tipsa får inte hamna under
           swipe-knapparna, som grenslar kortets underkant. */}
-      <div
-        className={`flex shrink-0 flex-wrap gap-2 px-3 pt-1 ${dockInset ? "pb-14" : "pb-3"}`}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {!isUpcoming && card.providers !== undefined ? (
-          <WatchNowButton
-            url={paidOnly ? undefined : watchUrl}
-            follow={{ tmdbId: card.tmdbId, mediaType: card.mediaType, title: card.title }}
-          />
-        ) : null}
-        <TrailerButton trailer={card.trailer} title={card.title} variant="ghost" />
-        {onShare ? (
-          <button
-            type="button"
-            onClick={() => onShare(card)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-neutral-200 transition hover:border-white/25 hover:bg-white/10"
-          >
-            <Send className="h-4 w-4" />
-            {t("shareTip")}
-          </button>
-        ) : null}
-      </div>
+      <TitleActions
+        compact
+        className={`shrink-0 px-3 pt-1 ${dockInset ? "pb-14" : "pb-3"}`}
+        title={card.title}
+        hideWatch={isUpcoming || card.providers === undefined}
+        watch={paidOnly ? null : watchTarget ? { url: watchTarget.url, service: watchTarget.name } : null}
+        follow={{ tmdbId: card.tmdbId, mediaType: card.mediaType, title: card.title }}
+        onShare={onShare ? () => onShare(card) : undefined}
+        trailer={card.trailer}
+      />
     </div>
   );
 }

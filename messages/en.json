@@ -131,7 +131,8 @@
     "series": "Series",
     "somethingWentWrong": "Something went wrong. Please try again.",
     "unknown": "Unknown",
-    "yes": "Yes"
+    "yes": "Yes",
+    "guest": "Guest"
   },
   "discover": {
     "removePerson": "Remove {name}",
@@ -168,7 +169,7 @@
     "clearSearch": "Clear search",
     "peopleHeading": "People",
     "titlesHeading": "Titles",
-    "filter": "Filter",
+    "filter": "Filters",
     "filterTitle": "Filters",
     "filterClear": "Clear",
     "filterGenre": "Genre and theme",
@@ -494,7 +495,9 @@
         "more": "+{n}"
       },
       "toastStarted": "{name} started {group}"
-    }
+    },
+    "leaveConfirm": "Leave the group? You can rejoin with the code while the group still exists.",
+    "leaveConfirmYes": "Yes, leave"
   },
   "groupMatches": {
     "noDescription": "No description available.",
@@ -813,7 +816,8 @@
     "skip": "Skip",
     "pickToRate": "Pick a rating",
     "ratingLow": "Not for me",
-    "ratingHigh": "Loved it"
+    "ratingHigh": "Loved it",
+    "saveRatingEmpty": "Save rating"
   },
   "nav": {
     "discover": "Discover",
@@ -1055,7 +1059,8 @@
     "validationRequired": "Enter your name and date of birth. Username must be empty or 3–20 characters (a–z, 0–9, _, .).",
     "adPrivacyTitle": "Ads and privacy",
     "adPrivacyHint": "Change or withdraw your consent for how ad partners may use your data.",
-    "adPrivacyButton": "Change ad consent"
+    "adPrivacyButton": "Change ad consent",
+    "dobGuestHint": "Add your date of birth so recommendations fit your age."
   },
   "push": {
     "dailyRec": {
@@ -1961,7 +1966,7 @@
     "runtimeHm": "{h} h {m} min",
     "runtimeEpisode": "{min} min/episode",
     "providersAria": "Available on",
-    "openIn": "Open in {service}",
+    "openIn": "Watch on {service}",
     "showInfo": "Show info",
     "hideInfo": "Hide info",
     "save": "Save to my list",
@@ -2141,7 +2146,7 @@
     "thinking": {
       "reading": "{count, plural, one {Reading your like …} other {Reading your # likes …}}",
       "title": "Thinking …",
-      "sub": "Comparing up to 30 titles – both things you saved and new ones"
+      "sub": "Comparing up to 30 titles based on your taste"
     },
     "card": {
       "eyebrow": "Tonight's pick"
@@ -2205,5 +2210,22 @@
     "body": "The page you’re looking for doesn’t exist. The link may be old or mistyped.",
     "swipe": "Start swiping",
     "home": "Go to home"
+  },
+  "titleCard": {
+    "watchOn": "Watch on {service}",
+    "watchNow": "Watch now",
+    "save": "Save",
+    "saved": "Saved",
+    "rate": "Rate",
+    "yourRating": "Your rating {rating}",
+    "share": "Send to a friend",
+    "trailer": "Trailer",
+    "runtime": "{min} min",
+    "runtimeHm": "{h} h {m} min",
+    "runtimeEpisode": "{min} min/episode",
+    "noStreamingData": "No streaming info for your region right now.",
+    "loadingInfo": "Loading info…",
+    "noDescription": "No description yet.",
+    "remove": "Remove"
   }
 }

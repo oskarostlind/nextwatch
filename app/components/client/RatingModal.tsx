@@ -222,7 +222,7 @@ export default function RatingModal({
                   ? t("saving")
                   : selected !== null
                   ? t("saveRating", { value: selected })
-                  : t("pickToRate")}
+                  : t("saveRatingEmpty")}
               </button>
 
               {onRemove ? (

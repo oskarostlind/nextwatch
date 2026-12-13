@@ -71,7 +71,7 @@ export default function Modal({ open, onClose, children, labelledBy }: ModalProp
               type="button"
               aria-label={t("close")}
               onClick={onClose}
-              className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white/5 text-neutral-400 transition after:absolute after:-inset-1.5 hover:bg-white/10 hover:text-white"
+              className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white/85 backdrop-blur transition after:absolute after:-inset-1.5 hover:bg-black/70 hover:text-white"
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />

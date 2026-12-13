@@ -184,7 +184,8 @@ function SecondaryButton({ icon, label, onClick, disabled, tone = "idle", compac
       } ${toneCls}`}
     >
       {icon}
-      <span className="max-w-full truncate">{label}</span>
+      {/* Två rader hellre än "Send to a …" när fyra knappar delar en mobilbredd. */}
+      <span className="line-clamp-2 max-w-full text-center leading-tight">{label}</span>
     </button>
   );
 }

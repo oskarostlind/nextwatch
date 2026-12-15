@@ -174,7 +174,8 @@ let privacyOptionsRequired = false;
 let initInFlight: Promise<boolean> | null = null;
 let eligible = false; // native + ej premium — 24h-fönstret kollas per visning
 /**
- * npa=1 (icke-personaliserat) skickas BARA om UMP-anropet kraschade, dvs. när
+ * npa=1 (icke-personaliserat) skickas BARA om UMP-anropet kraschade eller
+ * UMP svarar canRequestAds=false, dvs. när
  * vi inte vet vad användaren valt. Fram till 2026-12-15 sattes den även vid
  * nekad ATT — vilket är ~90 % av våra iOS-användare. Det behövs inte (SDK:t
  * läser ATT själv och använder då ingen IDFA; GDPR-valet går via TCF), men
@@ -182,7 +183,9 @@ let eligible = false; // native + ej premium — 24h-fönstret kollas per visnin
  */
 let npa = false;
 /** Senaste riktiga laddningsfelet från SDK:t (FailedToLoad-eventet). */
-let lastLoadError: { code?: unknown; message?: unknown } | null = null;
+type LoadErr = { code?: unknown; message?: unknown } | null;
+/** Per format, så en överlappande rewarded-laddning inte skriver över interstitialens fel. */
+const lastLoadError: Record<"interstitial" | "rewarded", LoadErr> = { interstitial: null, rewarded: null };
 let loadFailListenerBound = false;
 let interstitialReady = false;
 let interstitialPreparedAt = 0;
@@ -328,7 +331,10 @@ async function initSdkAndConsent(): Promise<boolean> {
         privacyOptionsRequired = consent.privacyOptionsRequirementStatus === "REQUIRED";
         diag.consentStatus = String(consent.status);
         diag.formAvailable = consent.isConsentFormAvailable;
-        diag.canRequestAds = consent.canRequestAds; // bara loggning — styr inget
+        diag.canRequestAds = consent.canRequestAds;
+        // UMP säger att vi inte får begära annonser ännu (t.ex. formuläret
+        // saknas) → begär bara icke-personaliserat, som före 2026-12-15.
+        if (consent.canRequestAds === false) npa = true;
         diag.privacyOptions = String(consent.privacyOptionsRequirementStatus);
         diag.formShown = false;
         if (consent.isConsentFormAvailable && consent.status === "REQUIRED") {
@@ -444,20 +450,21 @@ async function ensureLoadFailListener(): Promise<void> {
   loadFailListenerBound = true;
   try {
     const { AdMob, InterstitialAdPluginEvents, RewardAdPluginEvents } = await plugin();
-    const save = (e: { code?: unknown; message?: unknown }) => {
-      lastLoadError = e ?? null;
-    };
-    await AdMob.addListener(InterstitialAdPluginEvents.FailedToLoad, save);
-    await AdMob.addListener(RewardAdPluginEvents.FailedToLoad, save);
+    await AdMob.addListener(InterstitialAdPluginEvents.FailedToLoad, (e: LoadErr) => {
+      lastLoadError.interstitial = e ?? null;
+    });
+    await AdMob.addListener(RewardAdPluginEvents.FailedToLoad, (e: LoadErr) => {
+      lastLoadError.rewarded = e ?? null;
+    });
   } catch {
     loadFailListenerBound = false;
   }
 }
 
 /** Det riktiga SDK-felet om eventet hann komma, annars det avvisade felet. */
-function realLoadError(err: unknown): unknown {
-  const e = lastLoadError;
-  lastLoadError = null;
+function realLoadError(format: "interstitial" | "rewarded", err: unknown): unknown {
+  const e = lastLoadError[format];
+  lastLoadError[format] = null;
   if (!e?.message) return err;
   return { code: e.code, message: String(e.message) };
 }
@@ -496,13 +503,13 @@ async function doPrepareInterstitial(): Promise<void> {
   try {
     const { AdMob } = await plugin();
     await ensureLoadFailListener();
-    lastLoadError = null;
+    lastLoadError.interstitial = null;
     await AdMob.prepareInterstitial({ adId: adId("interstitial"), npa });
     interstitialReady = true;
     interstitialPreparedAt = Date.now();
     adDiag("load_ok", { format: "interstitial", npa });
   } catch (rejected) {
-    const err = realLoadError(rejected);
+    const err = realLoadError("interstitial", rejected);
     adDiag("load_fail", { format: "interstitial", npa, error: err });
     // Tyst för användaren, men ALDRIG tyst i konsolen: det här är enda stället
     // man ser skillnad på "no fill" (nytt konto/opublicerad app — går över av
@@ -631,14 +638,14 @@ async function showRewardedVideo(opts: { allowPremium?: boolean } = {}): Promise
     let stage: "load" | "show" = "load";
     try {
       await ensureLoadFailListener();
-      lastLoadError = null;
+      lastLoadError.rewarded = null;
       await AdMob.prepareRewardVideoAd({ adId: adId("rewarded"), npa });
       adDiag("load_ok", { format: "rewarded", npa });
       stage = "show";
       await AdMob.showRewardVideoAd();
       adDiag("show_ok", { format: "rewarded", npa });
     } catch (err) {
-      if (stage === "load") adDiag("load_fail", { format: "rewarded", npa, error: realLoadError(err) });
+      if (stage === "load") adDiag("load_fail", { format: "rewarded", npa, error: realLoadError("rewarded", err) });
       else if (!showFailLogged) adDiag("show_fail", { format: "rewarded", npa, error: err });
       showFailLogged = true;
       throw err;

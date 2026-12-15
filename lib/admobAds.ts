@@ -331,18 +331,22 @@ async function initSdkAndConsent(): Promise<boolean> {
         privacyOptionsRequired = consent.privacyOptionsRequirementStatus === "REQUIRED";
         diag.consentStatus = String(consent.status);
         diag.formAvailable = consent.isConsentFormAvailable;
-        diag.canRequestAds = consent.canRequestAds;
-        // UMP säger att vi inte får begära annonser ännu (t.ex. formuläret
-        // saknas) → begär bara icke-personaliserat, som före 2026-12-15.
-        if (consent.canRequestAds === false) npa = true;
+        let canRequestAds = consent.canRequestAds;
         diag.privacyOptions = String(consent.privacyOptionsRequirementStatus);
         diag.formShown = false;
         if (consent.isConsentFormAvailable && consent.status === "REQUIRED") {
           funnel("consent_form");
           diag.formShown = true;
-          await AdMob.showConsentForm();
+          const after = await AdMob.showConsentForm();
+          // Före formuläret är canRequestAds false för varje ny EES-användare —
+          // det är svaret EFTER formuläret som gäller.
+          if (typeof after?.canRequestAds === "boolean") canRequestAds = after.canRequestAds;
           funnel("consent_done");
         }
+        diag.canRequestAds = canRequestAds;
+        // UMP säger fortfarande att vi inte får begära annonser (t.ex. formuläret
+        // saknas) → begär bara icke-personaliserat, som före 2026-12-15.
+        if (canRequestAds === false) npa = true;
       } catch {
         npa = true;
         diag.consentStatus ??= "ERROR";

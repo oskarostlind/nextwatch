@@ -75,6 +75,7 @@ export default async function LandingFooter() {
           <Link href="/legal/privacy" className="transition hover:text-neutral-300">{t("privacy")}</Link>
           <Link href="/legal/terms" className="transition hover:text-neutral-300">{t("terms")}</Link>
           <Link href="/support" className="transition hover:text-neutral-300">{t("support")}</Link>
+          <a href="https://avyracards.se/u/nextwatch" className="transition hover:text-neutral-300">Digitalt visitkort</a>
         </div>
       </div>
     </footer>

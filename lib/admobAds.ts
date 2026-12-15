@@ -18,8 +18,9 @@
 // aktivt 24h-fönster. Undantag: den FRIVILLIGA belöningsvideon för AI-val
 // (watchRewardedForPicks) får även premium se — den initierar bara SDK:t och
 // lämnar `eligible` (= interstitials) orört. Samtycke före första annonsen: UMP-formuläret (GDPR)
-// när det krävs, sedan ATT — nekad spårning ger icke-personaliserade annonser
-// (npa), aldrig en blockerad app.
+// när det krävs, sedan ATT. GDPR-valet följer med automatiskt via TCF-strängen
+// som UMP sparar, och nekad ATT hanterar SDK:t självt (ingen IDFA). Vi sätter
+// alltså INTE npa=1 för nekad ATT — se kommentaren vid `npa` nedan.
 //
 // NÄR samtycket frågas: först strax före första annonsen (CONSENT_LEAD_SWIPES
 // innan AD_FIRST_AFTER), inte när swipen öppnas. Förr kom GDPR-rutan och
@@ -172,7 +173,17 @@ let initialized = false;
 let privacyOptionsRequired = false;
 let initInFlight: Promise<boolean> | null = null;
 let eligible = false; // native + ej premium — 24h-fönstret kollas per visning
+/**
+ * npa=1 (icke-personaliserat) skickas BARA om UMP-anropet kraschade, dvs. när
+ * vi inte vet vad användaren valt. Fram till 2026-12-15 sattes den även vid
+ * nekad ATT — vilket är ~90 % av våra iOS-användare. Det behövs inte (SDK:t
+ * läser ATT själv och använder då ingen IDFA; GDPR-valet går via TCF), men
+ * stänger ute alla köpare som kräver personalisering. Fill rate låg på 3–4 %.
+ */
 let npa = false;
+/** Senaste riktiga laddningsfelet från SDK:t (FailedToLoad-eventet). */
+let lastLoadError: { code?: unknown; message?: unknown } | null = null;
+let loadFailListenerBound = false;
 let interstitialReady = false;
 let interstitialPreparedAt = 0;
 let prepareInFlight: Promise<void> | null = null;
@@ -341,10 +352,9 @@ async function initSdkAndConsent(): Promise<boolean> {
           att = await AdMob.trackingAuthorizationStatus();
           funnel(att.status === "authorized" ? "att_allowed" : "att_denied");
         }
-        npa = att.status !== "authorized";
+        // npa styrs inte av ATT — se kommentaren vid `npa`.
         diag.attStatus = att.status;
       } catch {
-        npa = true;
         diag.attStatus = "error";
       }
 
@@ -424,6 +434,34 @@ let dismissListenerBound = false;
  * lyssnar på "nw:admob-ad-shown" (event i stället för direkt import: modalen
  * importerar den här modulen, så en import åt andra hållet blir cirkulär).
  */
+/**
+ * Plugin 8.0.0 avvisar prepare*-anropet med en generisk "Loading failed" och
+ * lägger SDK:ts riktiga fel (no fill, ogiltig förfrågan, nätverk …) bara i
+ * FailedToLoad-eventet. Fånga det så diagnostiken ser orsaken.
+ */
+async function ensureLoadFailListener(): Promise<void> {
+  if (loadFailListenerBound) return;
+  loadFailListenerBound = true;
+  try {
+    const { AdMob, InterstitialAdPluginEvents, RewardAdPluginEvents } = await plugin();
+    const save = (e: { code?: unknown; message?: unknown }) => {
+      lastLoadError = e ?? null;
+    };
+    await AdMob.addListener(InterstitialAdPluginEvents.FailedToLoad, save);
+    await AdMob.addListener(RewardAdPluginEvents.FailedToLoad, save);
+  } catch {
+    loadFailListenerBound = false;
+  }
+}
+
+/** Det riktiga SDK-felet om eventet hann komma, annars det avvisade felet. */
+function realLoadError(err: unknown): unknown {
+  const e = lastLoadError;
+  lastLoadError = null;
+  if (!e?.message) return err;
+  return { code: e.code, message: String(e.message) };
+}
+
 async function ensureDismissListener(): Promise<void> {
   if (dismissListenerBound) return;
   dismissListenerBound = true;
@@ -457,11 +495,14 @@ async function doPrepareInterstitial(): Promise<void> {
   interstitialReady = false;
   try {
     const { AdMob } = await plugin();
+    await ensureLoadFailListener();
+    lastLoadError = null;
     await AdMob.prepareInterstitial({ adId: adId("interstitial"), npa });
     interstitialReady = true;
     interstitialPreparedAt = Date.now();
     adDiag("load_ok", { format: "interstitial", npa });
-  } catch (err) {
+  } catch (rejected) {
+    const err = realLoadError(rejected);
     adDiag("load_fail", { format: "interstitial", npa, error: err });
     // Tyst för användaren, men ALDRIG tyst i konsolen: det här är enda stället
     // man ser skillnad på "no fill" (nytt konto/opublicerad app — går över av
@@ -469,7 +510,7 @@ async function doPrepareInterstitial(): Promise<void> {
     // app-id med ~ råkat användas i stället för ad unit-id:t med /).
     console.warn("[admob] prepareInterstitial misslyckades för", adId("interstitial"), err);
     adDebug(
-      `AdMob prepare misslyckades\nid: ${adId("interstitial")}\n${err instanceof Error ? err.message : String(err)}`
+      `AdMob prepare misslyckades\nid: ${adId("interstitial")}\n${err instanceof Error ? err.message : JSON.stringify(err)}`
     );
   }
 }
@@ -589,13 +630,15 @@ async function showRewardedVideo(opts: { allowPremium?: boolean } = {}): Promise
     // Diagnostik: vilket steg som föll avgör om det är en laddnings- eller visningsfel.
     let stage: "load" | "show" = "load";
     try {
+      await ensureLoadFailListener();
+      lastLoadError = null;
       await AdMob.prepareRewardVideoAd({ adId: adId("rewarded"), npa });
       adDiag("load_ok", { format: "rewarded", npa });
       stage = "show";
       await AdMob.showRewardVideoAd();
       adDiag("show_ok", { format: "rewarded", npa });
     } catch (err) {
-      if (stage === "load") adDiag("load_fail", { format: "rewarded", npa, error: err });
+      if (stage === "load") adDiag("load_fail", { format: "rewarded", npa, error: realLoadError(err) });
       else if (!showFailLogged) adDiag("show_fail", { format: "rewarded", npa, error: err });
       showFailLogged = true;
       throw err;

@@ -6,6 +6,7 @@ import { MessageCircle } from "lucide-react";
 import Modal from "@/app/components/ui/Modal";
 import Avatar from "@/app/components/ui/Avatar";
 import { useTranslations } from "next-intl";
+import { Pulse } from "@/app/components/ui/Skeletons";
 
 type Top = { tmdbId: number; tmdbType: "movie" | "tv"; title: string; year: string | null; poster: string | null };
 type Prof = {
@@ -87,7 +88,20 @@ export default function FriendProfileModal({
   return (
     <Modal open={!!friendId} onClose={onClose}>
       <div className="p-2">
-        {loading && <p className="py-8 text-center text-sm text-white/50">{t("loading")}</p>}
+        {loading && (
+          // Samma form som profilen nedan (avatar 56 + namn), så modalen inte
+          // ändrar storlek när datan kommer.
+          <div className="space-y-5" role="status" aria-label={t("loading")}>
+            <div className="flex items-center gap-4">
+              <Pulse className="h-14 w-14 shrink-0 rounded-full" />
+              <div className="grid flex-1 gap-2">
+                <Pulse className="h-5 w-2/5 rounded-md" />
+                <Pulse className="h-3.5 w-1/4 rounded-md" />
+              </div>
+            </div>
+            <Pulse className="h-24 w-full" />
+          </div>
+        )}
         {error && <p className="py-8 text-center text-sm text-rose-300">{error}</p>}
         {prof && (
           <div className="space-y-5">

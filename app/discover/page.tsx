@@ -293,6 +293,8 @@ export default function DiscoverPage() {
   async function addToWatchlist(it: Item) {
     const key = `${it.mediaType}_${it.id}`;
     if (savedKeys[key] || savingKeys[key]) return;
+    // Optimistiskt: bokmärket fylls direkt, återställs om servern säger nej.
+    setSavedKeys((prev) => ({ ...prev, [key]: true }));
     setSavingKeys((prev) => ({ ...prev, [key]: true }));
     try {
       const res = await fetch("/api/watchlist/like", {
@@ -308,8 +310,12 @@ export default function DiscoverPage() {
         }),
       });
       if (!res.ok) throw new Error(String(res.status));
-      setSavedKeys((prev) => ({ ...prev, [key]: true }));
     } catch {
+      setSavedKeys((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
       setErr(t("watchlistFailed"));
     } finally {
       setSavingKeys((prev) => {
@@ -526,9 +532,6 @@ export default function DiscoverPage() {
           <Note tone="error">{err}</Note>
         </div>
       )}
-      {(busy || searchBusy) && displayItems.length > 0 && (
-        <div className="mb-3 text-sm text-neutral-400">{t("loading")}</div>
-      )}
 
       {/* Förstaladdning (och tom sökning) får skelett i stället för naken text. */}
       {(busy || searchBusy) && displayItems.length === 0 ? (
@@ -554,7 +557,15 @@ export default function DiscoverPage() {
           </Button>
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+        // Vid filter-/sidbyte ligger den gamla listan kvar, dämpad, tills den
+        // nya kommer — i stället för en "Laddar…"-rad som knuffade ned hela
+        // rutnätet och sedan försvann (två hopp per byte).
+        <div
+          aria-busy={busy || searchBusy}
+          className={`grid grid-cols-2 gap-3 transition-opacity duration-200 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 ${
+            busy || searchBusy ? "pointer-events-none opacity-50" : ""
+          }`}
+        >
           {displayItems.map((it) => renderCard(it))}
         </div>
       )}

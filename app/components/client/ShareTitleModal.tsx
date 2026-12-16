@@ -10,6 +10,7 @@ import Modal from "@/app/components/ui/Modal";
 import Avatar from "@/app/components/ui/Avatar";
 import { useShareThreads } from "@/lib/threadsStore";
 import { useTranslations } from "next-intl";
+import { ListRowsSkeleton } from "@/app/components/ui/Skeletons";
 
 export type ShareItem = {
   tmdbId: number;
@@ -128,7 +129,9 @@ export default function ShareTitleModal({
 
         <div className="mt-4 grid gap-2">
           {friends === null ? (
-            <p className="py-6 text-center text-sm text-white/50">{t("loadingFriends")}</p>
+            <div role="status" aria-label={t("loadingFriends")}>
+              <ListRowsSkeleton count={3} />
+            </div>
           ) : friends.length === 0 ? (
             <p className="py-6 text-center text-sm text-white/50">
               {t("noFriends")}

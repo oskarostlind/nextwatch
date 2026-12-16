@@ -3,8 +3,8 @@ import { Suspense } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "../../../lib/prisma";
-import { getTranslations } from "next-intl/server";
 import Client from "./Client";
+import { CardSkeleton } from "@/app/components/ui/Skeletons";
 
 export const dynamic = "force-dynamic";
 
@@ -19,11 +19,10 @@ export default async function GroupSwipePageWrapper() {
     redirect("/onboarding?next=/group/swipe");
   }
 
-  const t = await getTranslations("common");
   return (
     // Flex-kolumn hela vägen ner så kortleken (flex-1) får riktig höjd, som på /swipe.
     <main className="mx-auto flex min-h-0 w-full max-w-md flex-1 flex-col">
-      <Suspense fallback={<div className="p-6 text-neutral-400">{t("loading")}</div>}>
+      <Suspense fallback={<CardSkeleton />}>
         <Client />
       </Suspense>
     </main>

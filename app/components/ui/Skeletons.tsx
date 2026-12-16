@@ -5,7 +5,7 @@
 // loading.tsx frös den gamla skärmen tills servern var klar, vilket var
 // "knapptryck tar lång tid"-känslan. Skeletten ger omedelbar respons.
 
-function Pulse({ className = "" }: { className?: string }) {
+export function Pulse({ className = "" }: { className?: string }) {
   // bg-white/10: /5 dimmades ned till nästan osynligt av animate-pulse på #0a0a0a.
   return <div className={`animate-pulse rounded-xl bg-white/10 ${className}`} />;
 }
@@ -48,6 +48,41 @@ export function CardSkeleton() {
   return (
     <div className="flex min-h-0 flex-1 items-center justify-center p-4">
       <Pulse className="aspect-[2/3] w-full max-w-[420px] rounded-2xl" />
+    </div>
+  );
+}
+
+/**
+ * Rader med avatar + två textrader — vänlistor, chattråd, inställningslistor.
+ * Ersätter "Laddar…"-text i modaler så att rutan har sin slutliga form direkt.
+ */
+export function ListRowsSkeleton({ count = 3, avatar = true }: { count?: number; avatar?: boolean }) {
+  return (
+    <div className="grid gap-2" aria-hidden>
+      {Array.from({ length: count }, (_, i) => (
+        <div
+          key={i}
+          className="flex items-center gap-3 rounded-xl border border-white/5 bg-white/[0.03] px-3 py-2.5"
+        >
+          {avatar && <Pulse className="h-9 w-9 shrink-0 rounded-full" />}
+          <div className="grid min-w-0 flex-1 gap-1.5">
+            <Pulse className="h-3.5 w-2/5 rounded-md" />
+            <Pulse className="h-3 w-3/5 rounded-md" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Textstycke (2–3 rader) — beskrivningar som hämtas efter att kortet visats. */
+export function TextLinesSkeleton({ lines = 3 }: { lines?: number }) {
+  const widths = ["w-full", "w-11/12", "w-3/5", "w-4/5"];
+  return (
+    <div className="grid gap-2" aria-hidden>
+      {Array.from({ length: lines }, (_, i) => (
+        <Pulse key={i} className={`h-3.5 rounded-md ${widths[i % widths.length]}`} />
+      ))}
     </div>
   );
 }

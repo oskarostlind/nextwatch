@@ -432,7 +432,9 @@ export default function WatchlistClient({ items: initial }: { items?: WatchItem[
 
       {tab === 'ratings' ? (
         ratedLoading ? (
-          <p className="text-neutral-400">{t("loadingRatings")}</p>
+          <div role="status" aria-label={t("loadingRatings")}>
+            <PosterGridSkeleton count={6} />
+          </div>
         ) : filteredRated.length === 0 ? (
           <div className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] py-8 text-center">
             {rated && rated.length > 0 ? (

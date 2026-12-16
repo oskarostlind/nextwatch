@@ -22,6 +22,7 @@ import type { ShareItem } from "@/app/components/client/ShareTitleModal";
 import { markTitleRated } from "@/lib/swipeDeckStore";
 import { useLocale, useTranslations } from "next-intl";
 import { bcp47 } from "@/lib/i18nConfig";
+import { Pulse } from "@/app/components/ui/Skeletons";
 
 // Bara bakom booleskt state — håll dem utanför förstaladdningen (som Discover).
 const RatingModal = dynamic(() => import("@/app/components/client/RatingModal"), { ssr: false });
@@ -216,6 +217,14 @@ export default function FilmChatModal({
   }
 
   async function addToWatchlist(item: ThreadItem) {
+    // Optimistiskt: knappen visar "Sparad" direkt, återställs vid fel.
+    setAddedIds((cur) => new Set(cur).add(item.id));
+    const rollback = () =>
+      setAddedIds((cur) => {
+        const next = new Set(cur);
+        next.delete(item.id);
+        return next;
+      });
     const res = await fetch("/api/watchlist/like", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -227,11 +236,9 @@ export default function FilmChatModal({
         year: item.year,
         poster: item.poster,
       }),
-    });
-    if (res.ok) {
-      setAddedIds((cur) => new Set(cur).add(item.id));
-      onWatchlistAdd?.();
-    }
+    }).catch(() => null);
+    if (res?.ok) onWatchlistAdd?.();
+    else rollback();
   }
 
   // Samma betygsflöde som i Discover (/api/ratings/save + rensa ur swipe-leken).
@@ -274,7 +281,10 @@ export default function FilmChatModal({
         {/* Tråden */}
         <div className="min-h-0 flex-1 overflow-y-auto py-3">
           {items === null ? (
-            <p className="py-10 text-center text-sm text-white/50">{t("loading")}</p>
+            <div className="grid gap-2 px-1" role="status" aria-label={t("loading")}>
+              <Pulse className="h-24 w-[85%] max-w-[340px] justify-self-start rounded-2xl" />
+              <Pulse className="h-24 w-[85%] max-w-[340px] justify-self-end rounded-2xl" />
+            </div>
           ) : items.length === 0 ? (
             <p className="px-6 py-10 text-center text-sm text-white/50">
               {t.rich("noTips", {

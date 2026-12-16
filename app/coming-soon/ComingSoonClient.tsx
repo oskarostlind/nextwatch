@@ -6,6 +6,7 @@ import { Bell, BellRing, CalendarClock } from "lucide-react";
 import { PageHeader, Note } from "../components/ui/kit";
 import { canRemind, scheduleReleaseReminder, cancelReleaseReminder } from "@/lib/filmReminders";
 import { useTranslations } from "next-intl";
+import { Pulse } from "@/app/components/ui/Skeletons";
 
 type Item = {
   id: number;
@@ -65,7 +66,17 @@ export default function ComingSoonClient() {
       {note && <Note tone="error">{note}</Note>}
 
       {items === null ? (
-        <p className="py-10 text-center text-sm text-white/50">{t("loading")}</p>
+        <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4" role="status" aria-label={t("loading")}>
+          {Array.from({ length: 6 }, (_, i) => (
+            <div key={i} className="overflow-hidden rounded-2xl border border-white/10 bg-white/5">
+              <Pulse className="aspect-[2/3] w-full rounded-none" />
+              <div className="grid gap-2 p-3">
+                <Pulse className="h-3.5 w-3/4 rounded-md" />
+                <Pulse className="h-8 w-full" />
+              </div>
+            </div>
+          ))}
+        </div>
       ) : items.length === 0 ? (
         <p className="py-10 text-center text-sm text-white/50">{t("empty")}</p>
       ) : (

@@ -15,6 +15,7 @@ import { ensureGroupDeck } from "@/lib/swipeDeckStore";
 import type { GroupSettings } from "@/lib/groupSettings";
 import GroupSettingsForm, { type GroupCapacity } from "./GroupSettingsForm";
 import { useTranslations } from "next-intl";
+import { Pulse } from "@/app/components/ui/Skeletons";
 
 // Själva fälten bor i GroupSettingsForm (delas med snabbstartens Ändra-ark).
 // Den här modalen hämtar, sparar via PATCH /api/group/settings och visar fel
@@ -125,7 +126,11 @@ export default function GroupSettingsModal({
         )}
 
         {loading ? (
-          <p className="py-8 text-center text-sm text-white/50">{t("loading")}</p>
+          <div className="grid gap-3 py-2" role="status" aria-label={t("loading")}>
+            <Pulse className="h-11 w-full" />
+            <Pulse className="h-24 w-full" />
+            <Pulse className="h-24 w-full" />
+          </div>
         ) : initial ? (
           <GroupSettingsForm
             key={loadId}

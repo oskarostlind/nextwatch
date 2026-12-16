@@ -684,6 +684,8 @@ export default function PickSheet({
       if (savingRef.current) return false;
       savingRef.current = true;
       setSavingKey(key);
+      // Optimistiskt: "Sparad" direkt, återställs om servern säger nej.
+      setSavedKeys((s) => new Set(s).add(key));
       try {
         const res = await fetch("/api/watchlist/like", {
           method: "POST",
@@ -698,11 +700,15 @@ export default function PickSheet({
           }),
         });
         if (!res.ok) throw new Error(String(res.status));
-        setSavedKeys((s) => new Set(s).add(key));
         trackPickEvent("save", { tmdbId: item.tmdbId, fromSaved: item.fromSaved, from });
         notify(t("savedToast"));
         return true;
       } catch {
+        setSavedKeys((s) => {
+          const next = new Set(s);
+          next.delete(key);
+          return next;
+        });
         notify(t("saveFailed"));
         return false;
       } finally {

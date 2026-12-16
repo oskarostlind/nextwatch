@@ -52,6 +52,8 @@ export default function MatchesTab({
   const keyOf = (it: GroupMatchItem) => `${it.tmdbType}_${it.tmdbId}`;
   const save = async (it: GroupMatchItem) => {
     const k = keyOf(it);
+    // Optimistiskt: "Sparad" direkt, återställs om servern säger nej.
+    setSavedKeys((m) => ({ ...m, [k]: true }));
     setSavingKey(k);
     try {
       const res = await fetch("/api/watchlist/like", {
@@ -66,8 +68,8 @@ export default function MatchesTab({
         }),
       });
       if (!res.ok) throw new Error(String(res.status));
-      setSavedKeys((m) => ({ ...m, [k]: true }));
     } catch {
+      setSavedKeys((m) => ({ ...m, [k]: false }));
       notify(td("watchlistFailed"));
     } finally {
       setSavingKey(null);

@@ -27,6 +27,7 @@ import { toSvGenres } from "./profileGenres";
 import { GROUP_GENRES } from "@/lib/groupSettings";
 import { toggleKeywordGroup } from "@/lib/subgenres";
 import { isGuestPlaceholderDob, isGuestPlaceholderName } from "@/lib/guestName";
+import { Pulse } from "@/app/components/ui/Skeletons";
 
 // Kod-splittade paneler/modaler — laddas först när panelen/modalen öppnas
 // (de renderas bakom flik-/modal-state), så förstamålningen slipper deras JS.
@@ -1116,7 +1117,7 @@ function SettingsTab() {
       <section className="grid gap-3">
         <h3 className="text-sm font-semibold text-white/80">{t("subscription")}</h3>
         {billing === null ? (
-          <p className="text-sm text-white/50">{t("loading")}</p>
+          <Pulse className="h-[116px] w-full" />
         ) : billing.isPremium ? (
           <div className="grid gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4">
             <div className="flex items-center gap-2">
@@ -1238,7 +1239,11 @@ function SettingsTab() {
       <section className="grid gap-3">
         <h3 className="text-sm font-semibold text-white/80">{t("notifications")}</h3>
         {prefs === null ? (
-          <p className="text-sm text-white/50">{t("loading")}</p>
+          <div className="grid gap-1" aria-hidden>
+            {NOTIF_KEYS.map((key) => (
+              <Pulse key={key} className="h-[62px] w-full" />
+            ))}
+          </div>
         ) : (
           <div className="grid gap-1">
             {NOTIF_KEYS.map((key) => (

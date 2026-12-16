@@ -19,6 +19,7 @@ import { ProviderGroups, TitleActions, TitleMeta } from "@/app/components/title/
 import type { PersonRef } from "@/lib/tmdbPeople";
 import type { Trailer } from "@/lib/tmdbVideos";
 import { bestWatchTarget, isPaidOnly, providerGroupsFor, type WatchProviders } from "@/lib/watchLinks";
+import { TextLinesSkeleton } from "@/app/components/ui/Skeletons";
 
 export type TitleDetailItem = {
   tmdbId: number;
@@ -172,11 +173,15 @@ export default function TitleDetailCard({
 
       <TitleCreditsBlock tmdbId={tmdbId} mediaType={mediaType} onPerson={onPerson} className="mt-3" />
 
-      <ClampedPlot
-        className="mt-3 text-neutral-200"
-        text={loading && !overview ? null : overview}
-        fallback={loading ? t("loadingInfo") : t("noDescription")}
-      />
+      {loading && !overview ? (
+        // Skelett med handlingens form i stället för "Laddar info…" — texten
+        // landar sedan på samma plats utan att något under hoppar.
+        <div className="mt-3" role="status" aria-label={t("loadingInfo")}>
+          <TextLinesSkeleton lines={3} />
+        </div>
+      ) : (
+        <ClampedPlot className="mt-3 text-neutral-200" text={overview} fallback={t("noDescription")} />
+      )}
 
       <ProviderGroups
         groups={groups}

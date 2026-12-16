@@ -4,11 +4,21 @@ import React, { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { PageHeader, Card, Note } from "../../components/ui/kit";
 import { useTranslations } from "next-intl";
+import { HeaderSkeleton, Pulse } from "../../components/ui/Skeletons";
+
+/** Samma form som matchkortet nedan — rubrik + ett kort. */
+function MatchSkeleton() {
+  return (
+    <div className="mx-auto w-full max-w-2xl px-4 py-6" aria-hidden>
+      <HeaderSkeleton />
+      <Pulse className="h-[74px] w-full rounded-2xl" />
+    </div>
+  );
+}
 
 export default function GroupMatchPage() {
-  const t = useTranslations("groupMatchPage");
   return (
-    <Suspense fallback={<div className="p-6">{t("loading")}</div>}>
+    <Suspense fallback={<MatchSkeleton />}>
       <GroupMatchInner />
     </Suspense>
   );
@@ -60,7 +70,7 @@ function GroupMatchInner() {
     );
   }
   if (err) return <div className="p-6"><Note tone="error">{err}</Note></div>;
-  if (!data) return <div className="p-6 text-neutral-400">{t("loading")}</div>;
+  if (!data) return <MatchSkeleton />;
   if (!data.match) {
     return (
       <div className="mx-auto w-full max-w-2xl px-4 py-6">

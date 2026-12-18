@@ -1382,6 +1382,7 @@ export function SwipeStampOverlays({
   seenScale: MotionValue<number>;
   seenRotate: MotionValue<number>;
 }) {
+  const tg = useTranslations("gestureTour");
   return (
     <>
       <motion.div
@@ -1389,14 +1390,14 @@ export function SwipeStampOverlays({
         className="pointer-events-none absolute left-5 top-8 z-20 flex -rotate-12 items-center gap-2 rounded-lg border-4 border-emerald-400 px-3 py-1.5 text-2xl font-black uppercase tracking-widest text-emerald-400"
       >
         <Heart className="h-7 w-7 fill-current" strokeWidth={2.5} />
-        Gilla
+        {tg("like.label")}
       </motion.div>
       <motion.div
         style={{ opacity: nopeOpacity }}
         className="pointer-events-none absolute right-5 top-8 z-20 flex rotate-12 items-center gap-2 rounded-lg border-4 border-rose-400 px-3 py-1.5 text-2xl font-black uppercase tracking-widest text-rose-400"
       >
         <X className="h-7 w-7" strokeWidth={3} />
-        Nope
+        {tg("dislike.label")}
       </motion.div>
       <motion.div
         style={{ opacity: seenOpacity, scale: seenScale, rotate: seenRotate }}
@@ -1408,7 +1409,7 @@ export function SwipeStampOverlays({
         <ChevronUp className="h-8 w-8 text-sky-400" strokeWidth={3} />
         <div className="flex items-center gap-2 rounded-lg border-4 border-sky-400 px-4 py-2 text-xl font-black uppercase tracking-widest text-sky-400">
           <Eye className="h-7 w-7" strokeWidth={2.5} />
-          Sett
+          {tg("seen.label")}
         </div>
       </motion.div>
     </>
@@ -1654,7 +1655,7 @@ function Front({
         <div className="pointer-events-none absolute left-3 right-3 top-3 z-10">
           <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-cyan-400/30 bg-black/75 px-2 py-1">
             <span className="text-[10px] font-semibold uppercase tracking-wide text-cyan-300/90">
-              Matchar
+              {t("matchesLabel")}
             </span>
             {card.reasons.slice(0, 3).map((r) => (
               <span

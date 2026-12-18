@@ -556,6 +556,7 @@
     "thresholdValue": "A match needs: {need} of {of} people"
   },
   "groupSwipe": {
+    "missingCode": "Missing <code>?code=XXXXXX</code> in the URL.",
     "fewLeftFetching": "Few suggestions left – fetching more and widening the search if needed…",
     "lookingForMore": "Looking for more suggestions…",
     "nothingToUndo": "Nothing to undo",
@@ -1616,6 +1617,7 @@
     },
     "upgradeCta": "Upgrade to Premium",
     "whyThis": "Why this one?",
+    "matchesLabel": "Matches",
     "firstHint": {
       "title": "Four ways to answer",
       "nope": "Nope",

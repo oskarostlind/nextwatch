@@ -556,6 +556,7 @@
     "thresholdValue": "Matchning kräver: {need} av {of} personer"
   },
   "groupSwipe": {
+    "missingCode": "Saknar <code>?code=XXXXXX</code> i URL:en.",
     "fewLeftFetching": "Få förslag kvar – hämtar fler och vidgar sökningen vid behov…",
     "lookingForMore": "Letar efter fler förslag…",
     "nothingToUndo": "Inget att ångra",
@@ -1616,6 +1617,7 @@
     },
     "upgradeCta": "Uppgradera till Premium",
     "whyThis": "Varför det här?",
+    "matchesLabel": "Matchar",
     "firstHint": {
       "title": "Fyra sätt att svara",
       "nope": "Nej",

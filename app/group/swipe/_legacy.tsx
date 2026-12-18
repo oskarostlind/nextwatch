@@ -446,7 +446,7 @@ export default function GroupSwipePage({ code }: { code: string }) {
     return (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center p-6 text-center">
         <p className="text-sm text-neutral-400">
-          Saknar <code>?code=XXXXXX</code> i URL:en.
+          {t.rich("missingCode", { code: (c) => <code>{c}</code> })}
         </p>
       </div>
     );

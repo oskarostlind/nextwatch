@@ -7,6 +7,7 @@ import { CURATED, type HeroCard } from "@/lib/curatedHero";
 import HeroDeck from "./components/landing/HeroDeck";
 import AuthGate from "./components/client/AuthGate";
 import LandingFooter from "./components/landing/LandingFooter";
+import { SITE_URL, appStoreUrl, playStoreUrl } from "@/lib/seo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,6 +43,32 @@ async function fetchTitle(tmdbId: number): Promise<TmdbMovie | null> {
     return null;
   }
 }
+
+// Strukturerad data för startsidan — sidan som leder till installation. Bara
+// fakta som redan står på sajten (gratis app, iOS och Android); inga betyg.
+const HOME_JSON_LD = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": `${SITE_URL}/#website`,
+      name: "NextWatch",
+      url: SITE_URL,
+      inLanguage: "sv-SE",
+    },
+    {
+      "@type": "MobileApplication",
+      name: "NextWatch",
+      url: SITE_URL,
+      operatingSystem: "iOS, Android",
+      applicationCategory: "EntertainmentApplication",
+      description:
+        "Swipa tillsammans och se bara det ni är överens om. NextWatch filtrerar på era streamingtjänster – Netflix, Viaplay, Disney+, Max och fler. Gratis svensk app.",
+      downloadUrl: [appStoreUrl("schema"), playStoreUrl("schema")],
+      offers: { "@type": "Offer", price: "0", priceCurrency: "SEK" },
+    },
+  ],
+};
 
 export default async function HomePage() {
   const jar = await cookies();
@@ -93,6 +120,10 @@ export default async function HomePage() {
           Att den ligger utanför är ofarligt för det gaten skyddar: inloggade
           med verifierad profil redirectas redan server-side ovan, och under
           den korta "checking"-vyn ligger foten under vikningen. */}
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(HOME_JSON_LD) }}
+      />
       <LandingFooter />
     </>
   );

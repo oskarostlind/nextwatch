@@ -18,6 +18,7 @@ import LoginSheet from "../auth/LoginSheet";
 import StartSwipingButton from "./StartSwipingButton";
 import { useTranslations } from "next-intl";
 import { funnel } from "@/lib/funnel";
+import { useAuthGate } from "@/lib/authGateContext";
 
 const VISIBLE_BEHIND = 4;
 
@@ -42,12 +43,22 @@ export default function HeroDeck({ cards }: { cards: HeroCard[] }) {
   const [touched, setTouched] = React.useState(false);
   const [loginOpen, setLoginOpen] = React.useState(false);
 
+  // Korten bakom syns bara som kanter på mobil men väger ~265 kB. De hämtas först
+  // när toppkortet är klart, annars kommer det synliga kortet sist på långsamma nät.
+  const [topLoaded, setTopLoaded] = React.useState(!cards[0]?.poster);
+
   const reduce = usePrefersReducedMotion();
 
   const swipes = index;
 
+  // På webben är heron synlig innan AuthGates sessionskoll svarat. Vänta in den
+  // här, så att den som skickas vidare till /swipe varken räknas som visning av
+  // startsidan eller tappar ?login=1 (AuthGate läser den).
+  const { ready } = useAuthGate();
+
   // Efter "Logga ut" (/?login=1) öppnas inloggningen direkt.
   React.useEffect(() => {
+    if (!ready) return;
     try {
       const url = new URL(window.location.href);
       if (url.searchParams.get("login") !== "1") return;
@@ -57,10 +68,12 @@ export default function HeroDeck({ cards }: { cards: HeroCard[] }) {
     } catch {
       /* ignorera */
     }
-  }, []);
+  }, [ready]);
 
   // Tratt: startsidan visad / spelad (lib/funnel.ts).
-  React.useEffect(() => funnel("landing_view"), []);
+  React.useEffect(() => {
+    if (ready) funnel("landing_view");
+  }, [ready]);
   React.useEffect(() => {
     if (swipes >= 1) funnel("hero_swipe");
   }, [swipes]);
@@ -235,6 +248,7 @@ export default function HeroDeck({ cards }: { cards: HeroCard[] }) {
             dragX={x}
             spreadMV={spreadMV}
             reduce={reduce}
+            showImage={topLoaded}
           />
         ))}
 
@@ -252,7 +266,7 @@ export default function HeroDeck({ cards }: { cards: HeroCard[] }) {
               void controls.start({ x: 0, transition: { type: "spring", stiffness: 500, damping: 30 } });
             }}
           >
-            {top ? <Poster card={top} /> : null}
+            {top ? <Poster card={top} onSettled={() => setTopLoaded(true)} /> : null}
             <motion.div
               style={{ opacity: likeOpacity }}
               className="pointer-events-none absolute left-4 top-5 -rotate-12 rounded-lg border-4 border-emerald-400 px-3 py-1 text-xl font-black uppercase tracking-widest text-emerald-400"
@@ -346,12 +360,14 @@ function BehindCard({
   dragX,
   spreadMV,
   reduce,
+  showImage,
 }: {
   card: HeroCard | undefined;
   depth: number;
   dragX: MotionValue<number>;
   spreadMV: MotionValue<number>;
   reduce: boolean;
+  showImage: boolean;
 }) {
   const depthMV = useSpring(depth, { stiffness: 300, damping: 30 });
   React.useEffect(() => {
@@ -381,7 +397,7 @@ function BehindCard({
       className="pointer-events-none absolute inset-0"
       style={{ x, y, z, rotateY, rotateZ, scale, zIndex: 10 - depth }}
     >
-      <Poster card={card} />
+      <Poster card={card} showImage={showImage} />
       {/* Statisk mörkläggning per djup — filter animeras aldrig. */}
       <div
         className="absolute inset-0 rounded-[10px] bg-black"
@@ -393,7 +409,16 @@ function BehindCard({
 
 /* ------------------------------------------------------------------ */
 
-function Poster({ card }: { card: HeroCard }) {
+function Poster({
+  card,
+  showImage = true,
+  onSettled,
+}: {
+  card: HeroCard;
+  showImage?: boolean;
+  /** Bilden är hämtad (eller gick inte att hämta). */
+  onSettled?: () => void;
+}) {
   return (
     <div
       className="relative h-full w-full overflow-hidden rounded-[10px] bg-neutral-900"
@@ -403,7 +428,7 @@ function Poster({ card }: { card: HeroCard }) {
         border: "3px solid rgba(245,245,245,0.9)",
       }}
     >
-      {card.poster ? (
+      {card.poster && !showImage ? null : card.poster ? (
         <Image
           src={card.poster}
           alt={card.title}
@@ -411,6 +436,9 @@ function Poster({ card }: { card: HeroCard }) {
           sizes="(max-width: 640px) 74vw, 330px"
           className="object-cover"
           priority
+          fetchPriority="high"
+          onLoad={onSettled}
+          onError={onSettled}
           draggable={false}
         />
       ) : (

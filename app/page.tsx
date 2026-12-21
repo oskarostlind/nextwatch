@@ -1,6 +1,6 @@
 // app/page.tsx
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "../lib/prisma";
 import { jitterFor } from "@/lib/deckVisuals";
@@ -8,6 +8,7 @@ import { CURATED, type HeroCard } from "@/lib/curatedHero";
 import HeroDeck from "./components/landing/HeroDeck";
 import AuthGate from "./components/client/AuthGate";
 import LandingFooter from "./components/landing/LandingFooter";
+import { mayBeNativeApp } from "@/lib/nativeUserAgent";
 import { SITE_URL, appStoreUrl, playStoreUrl } from "@/lib/seo";
 
 export const runtime = "nodejs";
@@ -110,18 +111,21 @@ export default async function HomePage() {
     };
   });
 
+  // Webben får landningen direkt i HTML:en; apparna behåller laddningsvyn tills
+  // sessionskollen svarat. Se AuthGate.tsx.
+  const mayBeNative = mayBeNativeApp((await headers()).get("user-agent") ?? "");
+
   return (
     <>
-      <AuthGate>
+      <AuthGate mayBeNative={mayBeNative}>
         <HeroDeck cards={cards} />
       </AuthGate>
       {/* UTANFÖR AuthGate med flit. Foten är serverrenderat marknadsinnehåll:
           rubriker, brödtext, App Store-länk och länkarna till guidesidorna.
-          Inuti gaten hamnade den bara i RSC-payloaden — AuthGate startar i
-          status "checking" och renderar en laddningsvy, så serverns HTML
-          innehöll noll <h2>, noll apps.apple.com och noll interna länkar
-          (uppmätt på produktion 2026-09-24). Guidesidorna hade i praktiken
-          ingen inlänk alls.
+          Inuti gaten hamnar den bara i RSC-payloaden när AuthGate håller kvar
+          laddningsvyn (förr alltid, sedan 2026-12-21 bara i apparna) — serverns
+          HTML innehöll då noll <h2>, noll apps.apple.com och noll interna
+          länkar (uppmätt på produktion 2026-09-24).
 
           Att den ligger utanför är ofarligt för det gaten skyddar: inloggade
           med verifierad profil redirectas redan server-side ovan, och under

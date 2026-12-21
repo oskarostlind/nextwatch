@@ -15,6 +15,14 @@
 //     landningen) tills route-bytet är klart.
 //   - utloggad  → visar landningen (children) — först då vet vi att den
 //     faktiskt stämmer.
+//
+// WEBBEN VÄNTAR INTE (2026-12-21): på en vanlig sidladdning i en webbläsare
+// visas landningen direkt i serverns HTML medan kollen körs i bakgrunden. Förr
+// låg laddningsvyn först även där: ingen <h1> i HTML:en, LCP 4–6 s på mobil och
+// CLS 1,0 när heron till sist knuffade ned foten. Kallstarts-racen ovan finns
+// bara i apparna, så laddningsvyn behålls där (mayBeNative från servern, se
+// lib/nativeUserAgent.ts) och vid klientnavigering till "/".
+//
 // markReady() (se lib/authGateContext.tsx) släpper i sin tur den native
 // launch-skärmen, se SplashScreenHide.tsx.
 //
@@ -32,7 +40,7 @@
 // Webben är oförändrad här: startsidan (SEO) står kvar och dess knapp
 // "Börja swipa" går in i leken, se HeroDeck.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { useAuthGate } from "@/lib/authGateContext";
 import { isNativeStoreApp } from "@/lib/premiumPurchase";
@@ -59,14 +67,30 @@ async function hasMirroredSession(): Promise<boolean> {
 
 const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
 
-export default function AuthGate({ children }: { children: React.ReactNode }) {
+const noSubscribe = () => () => {};
+
+export default function AuthGate({
+  children,
+  mayBeNative,
+}: {
+  children: React.ReactNode;
+  /** Serverns gissning ur user-agent. true = håll laddningsvyn tills kollen svarat. */
+  mayBeNative: boolean;
+}) {
   const router = useRouter();
   const { markReady } = useAuthGate();
   const [status, setStatus] = useState<"checking" | "guest" | "authed">("checking");
   const settled = useRef(false);
+  // true på servern och under hydreringen, false vid klientnavigering hit.
+  const fromServerHtml = useSyncExternalStore(noSubscribe, () => false, () => true);
+  const [hold, setHold] = useState(mayBeNative || !fromServerHtml);
 
   useEffect(() => {
     let cancelled = false;
+
+    // Skyddsnät om servern gissade fel på user-agent: i apparna visas aldrig
+    // startsidan före kollen (den native launch-skärmen täcker fortfarande).
+    if (isNativeStoreApp()) setHold(true);
 
     const enterApp = () => {
       setStatus("authed");
@@ -124,7 +148,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
     };
   }, [router, markReady]);
 
-  if (status === "guest") return <>{children}</>;
+  if (status === "guest" || (status === "checking" && !hold)) return <>{children}</>;
   // "checking" och "authed" (väntar på route-bytet till /swipe) visar samma
   // varumärkta laddningsvy — aldrig inloggningsvyn.
   return <BrandedLoader />;

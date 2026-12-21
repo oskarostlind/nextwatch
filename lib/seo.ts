@@ -31,12 +31,18 @@ export const SITE_URL = (
 export const APP_STORE_ID = "6778179190";
 
 /**
+ * Providertoken (`pt`) från App Store Connect. Utan den syns kampanjerna inte
+ * under Campaigns. Bara siffror godtas; saknas eller är värdet fel blir `pt` tom.
+ */
+const APP_STORE_PT = /^\d+$/.exec((process.env.NEXT_PUBLIC_APP_STORE_PT ?? "").trim())?.[0] ?? "";
+
+/**
  * App Store-länk med kampanjkod. `ct` dyker upp i App Store Connect under
  * Analytics → Acquisition → Campaigns, så varje sidtyp kan mätas för sig.
  * Utan den syns webbtrafiken bara som en klump i "Web Referrer".
  */
 export function appStoreUrl(campaign: string): string {
-  return `https://apps.apple.com/se/app/nextwatch/id${APP_STORE_ID}?ct=${encodeURIComponent(campaign)}&pt=&mt=8`;
+  return `https://apps.apple.com/se/app/nextwatch/id${APP_STORE_ID}?ct=${encodeURIComponent(campaign)}&pt=${APP_STORE_PT}&mt=8`;
 }
 
 /** Paketnamnet i Google Play (samma som Capacitor-appens appId). */

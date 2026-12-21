@@ -345,7 +345,7 @@ export const COMPANIONS: Guide[] = [
   },
   {
     slug: "familjen",
-    title: "Film för hela familjen – för alla åldrar",
+    title: "Bästa familjefilmer att streama – för alla åldrar",
     heading: "Film för hela familjen",
     metaDescription:
       "En sjuåring och en fjortonåring vill sällan samma sak. Familjefilmer med högt betyg, och ett sätt att välja där alla får vara med.",

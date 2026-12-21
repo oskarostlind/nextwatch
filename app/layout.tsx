@@ -36,7 +36,8 @@ export const metadata: Metadata = {
   description:
     "Swipa tillsammans och se bara det ni är överens om. NextWatch filtrerar på era streamingtjänster – Netflix, Viaplay, Disney+, Max och fler. Gratis svensk app.",
   applicationName: "NextWatch",
-  alternates: { canonical: "/" },
+  // Ingen canonical här: den ärvs av alla undersidor, som då pekar ut startsidan
+  // som sin original. Varje indexerbar sida sätter sin egen.
   openGraph: {
     type: "website",
     locale: "sv_SE",

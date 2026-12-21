@@ -1,5 +1,8 @@
+import type { Metadata } from "next";
 import { useTranslations } from "next-intl";
 export const dynamic = "force-dynamic";
+// Kvittosidan ska inte ärva canonical från /premium (app/premium/layout.tsx).
+export const metadata: Metadata = { alternates: {} };
 
 export default function PremiumSuccess() {
   const t = useTranslations("premiumSuccess");

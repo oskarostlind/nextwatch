@@ -1,0 +1,34 @@
+# NextWatch
+
+> NextWatch är en gratis svensk app för iOS och Android där ni swipar tillsammans och får fram filmerna och serierna alla vill se. Alla i sällskapet swipar samtidigt utan att se varandras svar, och appen filtrerar på streamingtjänsterna ni faktiskt har – Netflix, Viaplay, Disney+, Max, Prime Video, SkyShowtime, Apple TV+, SVT Play och TV4 Play. Den fungerar lika bra solo. Filmdata kommer från TMDB.
+
+## Start
+
+- [NextWatch](https://www.nextwatch.se/): Hitta kvällens film när ni är flera.
+- [Vilken film ska vi se?](https://www.nextwatch.se/vilken-film-ska-vi-se): Guider för olika kvällar, sällskap och streamingtjänster, med aktuella filmtips.
+
+## Efter tillfälle
+
+- [Vad ska vi se ikväll?](https://www.nextwatch.se/vad-ska-vi-se/ikvall): Så bestämmer ni snabbt, plus högt betygsatta filmer som funkar för de flesta sällskap.
+- [Film till fredagsmys](https://www.nextwatch.se/vad-ska-vi-se/fredagsmys): Filmer som tål avbrott och halvt uppmärksamma tittare.
+- [Film till dejtkvällen](https://www.nextwatch.se/vad-ska-vi-se/dejtkvall): Filmer som funkar för två, och ett sätt att välja utan att gissa.
+- [Film när man inte orkar tänka](https://www.nextwatch.se/vad-ska-vi-se/nar-man-inte-orkar-tanka): Högt betygsatta filmer under 100 minuter.
+
+## Efter sällskap
+
+- [Film att se med kompisar](https://www.nextwatch.se/film-for/kompisar): Filmer som funkar i grupp och en metod för att välja i gänget.
+- [Film för två](https://www.nextwatch.se/film-for/tva): När ni har olika smak.
+- [Film för hela familjen](https://www.nextwatch.se/film-for/familjen): Familjefilmer med högt betyg och ett sätt att välja där alla får vara med.
+
+## Efter streamingtjänster
+
+- [Netflix + Viaplay](https://www.nextwatch.se/vad-kan-vi-se/netflix-och-viaplay): Vad ni kan se tillsammans med de två tjänsterna.
+- [Netflix + Disney+](https://www.nextwatch.se/vad-kan-vi-se/netflix-och-disney-plus): Båda katalogerna i en lista, sorterad på betyg.
+- [Viaplay + Max](https://www.nextwatch.se/vad-kan-vi-se/viaplay-och-max): Nordisk drama och HBO:s katalog i samma lista.
+
+## Appen
+
+- [NextWatch i App Store](https://apps.apple.com/se/app/nextwatch/id6778179190?ct=llms&pt=&mt=8): För iPhone.
+- [NextWatch på Google Play](https://play.google.com/store/apps/details?id=com.nextwatch.app&referrer=utm_source%3Dnextwatch.se%26utm_medium%3Dweb%26utm_campaign%3Dllms): För Android.
+- [Premium](https://www.nextwatch.se/premium): Annonsfritt, obegränsat med swipes och AI-val, större grupper och hela din smakprofil.
+- [Support](https://www.nextwatch.se/support): Hjälp och kontakt.

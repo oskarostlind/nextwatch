@@ -7,7 +7,12 @@ import { getTranslations } from "next-intl/server";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("support");
-  return { title: t("metaTitle"), description: t("metaDescription") };
+  return {
+    // absolute: metaTitle innehåller redan varumärket.
+    title: { absolute: t("metaTitle") },
+    description: t("metaDescription"),
+    alternates: { canonical: "/support" },
+  };
 }
 
 /** Bara ordningen; frågorna och svaren bor i messages/*.json (support.faq). */

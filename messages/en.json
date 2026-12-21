@@ -905,6 +905,8 @@
     "groupMatchRate": "You matched on this one — did you watch it?"
   },
   "premium": {
+    "metaTitle": "Premium – no ads and bigger groups",
+    "metaDescription": "No ads, unlimited swipes, groups of up to 20 and your full taste profile. Yearly or monthly – cancel whenever you like.",
     "bulletAdFree": "Completely ad-free",
     "bulletGroups": "Groups of up to 20 people — free fits 3",
     "bulletSwipes": "Unlimited swipes — free includes 100 per day",

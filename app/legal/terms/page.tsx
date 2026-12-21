@@ -9,7 +9,12 @@ import { getTranslations } from "next-intl/server";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("legalTerms");
-  return { title: t("metaTitle"), description: t("metaDescription") };
+  return {
+    // absolute: metaTitle innehåller redan varumärket.
+    title: { absolute: t("metaTitle") },
+    description: t("metaDescription"),
+    alternates: { canonical: "/legal/terms" },
+  };
 }
 
 const SECTIONS = ["service", "account", "premium", "conduct", "thirdParty", "liability", "changes", "contact"] as const;

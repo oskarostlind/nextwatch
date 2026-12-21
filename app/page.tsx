@@ -1,4 +1,5 @@
 // app/page.tsx
+import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "../lib/prisma";
@@ -11,6 +12,11 @@ import { SITE_URL, appStoreUrl, playStoreUrl } from "@/lib/seo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+// Titel och beskrivning kommer från app/layout.tsx.
+export const metadata: Metadata = {
+  alternates: { canonical: "/" },
+};
 
 type TmdbMovie = {
   id: number;

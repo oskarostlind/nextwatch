@@ -1,6 +1,6 @@
 // lib/auth.ts
 import { NextResponse, type NextRequest } from 'next/server';
-import { sessionCookieOpts } from './cookies';
+import { PENDING_UID_COOKIE, sessionCookieOpts } from './cookies';
 import { signUid } from './session';
 import { LANG_COOKIE, LANG_COOKIE_OPTS, normalizeLocale } from './i18nConfig';
 
@@ -66,6 +66,7 @@ export function touchLastSeen(res: NextResponse) {
 export function clearAuthCookies(res: NextResponse) {
   res.cookies.set('nw_uid', '', sessionCookieOpts(0, true));
   res.cookies.set('nw_last', '', sessionCookieOpts(0, true));
+  res.cookies.set(PENDING_UID_COOKIE, '', sessionCookieOpts(0, true));
   return res;
 }
 

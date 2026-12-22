@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Capacitor } from "@capacitor/core";
 import { useTranslations } from "next-intl";
+import { clearClientCache } from "@/lib/clientCache";
 import { funnel, suppressExitTracking } from "@/lib/funnel";
 
 /**
@@ -90,6 +91,8 @@ export default function AppleSignInButton({ disabled = false }: { disabled?: boo
       }
 
       funnel("signup_apple");
+      // Gästens cachade listor ska inte följa med in på kontot.
+      clearClientCache();
       window.location.href = data.redirect ?? "/swipe";
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Apple-inloggning misslyckades";

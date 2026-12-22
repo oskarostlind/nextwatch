@@ -28,7 +28,7 @@
 
 ## Appen
 
-- [NextWatch i App Store](https://apps.apple.com/se/app/nextwatch/id6778179190?ct=llms&pt=&mt=8): För iPhone.
+- [NextWatch i App Store](https://apps.apple.com/se/app/nextwatch/id6778179190?ct=llms&pt=128385815&mt=8): För iPhone.
 - [NextWatch på Google Play](https://play.google.com/store/apps/details?id=com.nextwatch.app&referrer=utm_source%3Dnextwatch.se%26utm_medium%3Dweb%26utm_campaign%3Dllms): För Android.
 - [Premium](https://www.nextwatch.se/premium): Annonsfritt, obegränsat med swipes och AI-val, större grupper och hela din smakprofil.
 - [Support](https://www.nextwatch.se/support): Hjälp och kontakt.

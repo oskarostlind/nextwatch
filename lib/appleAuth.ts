@@ -63,12 +63,14 @@ export async function verifyAppleIdentityToken(
  * ändå, vi loggar bara en varning.
  * ------------------------------------------------------------------ */
 
+/**
+ * client_id måste vara den klient som koden utfärdades för. Inloggningen sker
+ * bara i iOS-appen, så det är alltid appens bundle-id. Använd INTE
+ * APPLE_CLIENT_ID här: den har ett annat värde i Vercel, och då avvisade Apple
+ * varje token-utbyte (inget refresh token sparades före 2026-12-23).
+ */
 function appleClientId(): string {
-  return (
-    process.env.APPLE_CLIENT_ID ||
-    process.env.APPLE_BUNDLE_ID ||
-    "com.nextwatch.app"
-  );
+  return process.env.APPLE_BUNDLE_ID || "com.nextwatch.app";
 }
 
 /** Signerar client_secret-JWT:n som Apples token-endpoints kräver (ES256). */

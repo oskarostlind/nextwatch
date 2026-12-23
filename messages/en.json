@@ -951,6 +951,7 @@
     "deleteAccountAppleHint": "Do you have a subscription through the App Store? Cancel it separately in Settings → your name → Subscriptions — deleting your account here does not stop Apple billing you.",
     "deleteAccountBody": "Permanently deletes your account and all your data: profile, ratings, watchlist, groups and friends. This can't be undone.",
     "deleteAccountConfirm": "Are you absolutely sure?",
+    "deleteAccountAppleReauth": "Apple will ask you to confirm so we can remove the link to your Apple Account. If you cancel that prompt, your account is still deleted, and you can remove NextWatch yourself in Settings → your name → Sign in with Apple.",
     "deleteAccountCta": "Delete my account",
     "deleteAccountFailed": "Couldn't delete your account.",
     "deleteAccountYes": "Yes, delete permanently",

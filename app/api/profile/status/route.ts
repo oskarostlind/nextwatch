@@ -15,7 +15,7 @@ export async function GET() {
 
   const user = await prisma.user.findUnique({
     where: { id: uid },
-    select: { id: true, emailVerified: true, passwordHash: true, appleSub: true },
+    select: { id: true, emailVerified: true, passwordHash: true, appleSub: true, appleRefreshToken: true },
   });
   if (!user) {
     return NextResponse.json({ ok: true, hasSession: false, hasUser: false });
@@ -38,5 +38,7 @@ export async function GET() {
     hasProfile,
     onboardingDone,
     hasAccount,
+    // Kontoraderingen i iOS-appen måste be om en ny Apple-kod (TN3194).
+    appleReauthForDelete: Boolean(user.appleSub && !user.appleRefreshToken),
   });
 }

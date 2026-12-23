@@ -21,13 +21,20 @@ async function probe(pem: string, kid: string, iss: string, sub: string) {
       .setAudience("https://appleid.apple.com")
       .setSubject(sub)
       .sign(key);
-    const res = await fetch("https://appleid.apple.com/auth/token", {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ client_id: sub, client_secret: secret, code: "invalid", grant_type: "authorization_code" }),
-    });
-    const j = (await res.json().catch(() => ({}))) as { error?: string };
-    return `${res.status} ${j.error ?? "?"}`;
+    const call = async (path: string, extra: Record<string, string>) => {
+      const res = await fetch(`https://appleid.apple.com/auth/${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ client_id: sub, client_secret: secret, ...extra }),
+      });
+      const j = (await res.json().catch(() => ({}))) as { error?: string };
+      return `${res.status} ${j.error ?? "ok"}`;
+    };
+    const [cc, revoke] = await Promise.all([
+      call("token", { grant_type: "client_credentials", scope: "user.migration" }),
+      call("revoke", { token: "invalid", token_type_hint: "refresh_token" }),
+    ]);
+    return { cc, revoke };
   } catch (e) {
     return `kastade ${e instanceof Error ? e.name : "?"}`;
   }
@@ -48,6 +55,7 @@ export async function GET() {
       apnsTeam: (e.APNS_TEAM_ID || "").trim() === TEAM,
       kidIsApns: kid.trim() === (e.APNS_KEY_ID || "").trim(),
     },
+    clientIsTeamPrefixed: client.trim() === `${TEAM}.${BUNDLE}`,
     shape: { len: client.length, prefix: client.startsWith(BUNDLE), url: client.includes("/"), dots: client.split(".").length },
     ctrlClient: await probe(pem, KID, TEAM, "com.nextwatch.finns-inte"),
     ctrlKid: await probe(pem, "AAAAAAAAAA", TEAM, BUNDLE),

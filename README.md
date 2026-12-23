@@ -1,334 +1,79 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+![NextWatch](docs/readme/banner.webp)
 
-## Getting Started
+# NextWatch
 
-First, run the development server:
+Swipe through films and series on the streaming services you already pay for. Do it alone, or in a group until enough of you like the same title.
+
+[nextwatch.se](https://www.nextwatch.se) · [App Store](https://apps.apple.com/se/app/id6778179190) · [Google Play](https://play.google.com/store/apps/details?id=com.nextwatch.app)
+
+## What it does
+
+- **Swipe deck** filtered by your streaming services, age limit and taste.
+- **Group mode.** Join with a code and swipe the same deck. The services are pooled, and the age limit follows the youngest member.
+- **"Pick for me".** One suggestion instead of a hundred, with a short reason.
+- **Watchlist, ratings, friends and push notifications.**
+- Web, iOS and Android from one codebase, in Swedish and English.
+
+## How the recommendations work
+
+The core is [`lib/unifiedRecs.ts`](lib/unifiedRecs.ts) and [`lib/tasteModel.ts`](lib/tasteModel.ts).
+
+1. **Load** profiles, ratings and watchlists for everyone in the session.
+2. **Fetch candidates** from TMDB, limited to the available streaming services and the age limit.
+3. **Score** each title on stated genres, swipe behaviour, a Bayesian quality rating and recency. Old dislikes fade over time.
+4. **Personalise** with keyword and people overlap against titles you liked and disliked.
+5. **Diversify** with maximal marginal relevance, so the deck is not ten versions of the same film.
+
+A [benchmark](docs/recs-benchmark-2026-08-14.md) (in Swedish) showed that 55% of a test deck was titles the user had already turned down. The deck now caps recycled titles at 20%.
+
+"Pick for me" ([`lib/aiPick`](lib/aiPick)) sends the top candidates to Claude and asks for one. The answer is checked against the list that was sent, so it cannot suggest a title that is not there. If the call fails, a deterministic ranking picks instead.
+
+## Stack
+
+| | |
+|---|---|
+| App | Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS, Framer Motion |
+| Native | Capacitor 8 for iOS and Android |
+| Data | PostgreSQL, Prisma, TMDB API |
+| Auth | Signed session cookies, Sign in with Apple |
+| Payments | Stripe on the web, Apple and Google in-app purchases verified on the server |
+| Tests | Playwright, run against the Vercel deployment |
+
+## Run it locally
+
+You need Node.js, a PostgreSQL database and a [TMDB](https://www.themoviedb.org/settings/api) API key.
 
 ```bash
+npm install
+npx prisma db push
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Put these in `.env`:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Variable | Used for |
+|---|---|
+| `DATABASE_URL` | PostgreSQL |
+| `TMDB_V4_TOKEN`, `TMDB_API_KEY` | Titles and streaming availability |
+| `SESSION_SECRET` | Signing session cookies |
+| `ANTHROPIC_API_KEY` | "Pick for me" (optional) |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Payments (optional) |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Run the end-to-end tests against any deployed URL:
 
-## Learn More
+```bash
+E2E_BASE_URL=https://your-preview-url npm run test:e2e
+```
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Where things are
 
 ```
-nextwatch
-├─ app
-│  ├─ api
-│  │  ├─ auth
-│  │  │  ├─ login
-│  │  │  │  └─ route.ts
-│  │  │  ├─ logout
-│  │  │  │  └─ route.ts
-│  │  │  ├─ register
-│  │  │  │  └─ route.ts
-│  │  │  ├─ request-verify
-│  │  │  │  └─ route.ts
-│  │  │  ├─ signup
-│  │  │  │  └─ page.tsx
-│  │  │  └─ verify
-│  │  │     └─ route.ts
-│  │  ├─ billing
-│  │  │  └─ status
-│  │  │     └─ route.ts
-│  │  ├─ cron
-│  │  │  └─ cleanup
-│  │  │     └─ route.ts
-│  │  ├─ debug
-│  │  │  ├─ cert-filter
-│  │  │  │  └─ route.ts
-│  │  │  ├─ db
-│  │  │  │  └─ route.ts
-│  │  │  ├─ db-ping
-│  │  │  │  └─ route.ts
-│  │  │  ├─ discover-filter
-│  │  │  │  └─ route.ts
-│  │  │  ├─ discover-smart
-│  │  │  │  └─ route.ts
-│  │  │  ├─ email
-│  │  │  │  └─ route.ts
-│  │  │  ├─ env
-│  │  │  │  └─ route.ts
-│  │  │  ├─ group-members
-│  │  │  │  └─ route.ts
-│  │  │  ├─ group-ratings
-│  │  │  │  └─ route.ts
-│  │  │  ├─ providers
-│  │  │  │  ├─ list
-│  │  │  │  │  └─ route.ts
-│  │  │  │  └─ route.ts
-│  │  │  ├─ smtp
-│  │  │  │  └─ route.ts
-│  │  │  ├─ tmdb
-│  │  │  │  └─ route.ts
-│  │  │  └─ whoami
-│  │  │     └─ route.ts
-│  │  ├─ friends
-│  │  │  ├─ accept
-│  │  │  │  └─ route.ts
-│  │  │  ├─ list
-│  │  │  │  └─ route.ts
-│  │  │  ├─ request
-│  │  │  │  └─ route.ts
-│  │  │  └─ search
-│  │  │     └─ route.ts
-│  │  ├─ group
-│  │  │  ├─ create
-│  │  │  │  └─ route.ts
-│  │  │  ├─ info
-│  │  │  │  └─ route.ts
-│  │  │  ├─ invite
-│  │  │  │  ├─ list
-│  │  │  │  │  └─ route.ts
-│  │  │  │  ├─ respond
-│  │  │  │  │  └─ route.ts
-│  │  │  │  └─ route.ts
-│  │  │  ├─ join
-│  │  │  │  └─ route.ts
-│  │  │  ├─ leave
-│  │  │  │  └─ route.ts
-│  │  │  ├─ match
-│  │  │  │  ├─ ack
-│  │  │  │  │  └─ route.ts
-│  │  │  │  └─ route.ts
-│  │  │  ├─ members
-│  │  │  │  └─ route.ts
-│  │  │  ├─ my-friends
-│  │  │  │  └─ route.ts
-│  │  │  ├─ profile
-│  │  │  │  └─ route.ts
-│  │  │  ├─ recs
-│  │  │  │  └─ route.ts
-│  │  │  ├─ route.ts
-│  │  │  ├─ status
-│  │  │  │  └─ route.ts
-│  │  │  ├─ vote
-│  │  │  │  └─ route.ts
-│  │  │  └─ votes
-│  │  │     ├─ progress
-│  │  │     │  └─ route.ts
-│  │  │     └─ route.ts
-│  │  ├─ profile
-│  │  │  ├─ exists
-│  │  │  │  └─ route.ts
-│  │  │  ├─ get
-│  │  │  │  └─ route.ts
-│  │  │  ├─ me
-│  │  │  │  └─ route.ts
-│  │  │  ├─ route.ts
-│  │  │  ├─ save-onboarding
-│  │  │  │  └─ route.ts
-│  │  │  └─ status
-│  │  │     └─ route.ts
-│  │  ├─ rate
-│  │  │  └─ route.ts
-│  │  ├─ ratings
-│  │  │  └─ save
-│  │  │     └─ route.ts
-│  │  ├─ recs
-│  │  │  ├─ for-you
-│  │  │  │  └─ route.ts
-│  │  │  ├─ group
-│  │  │  │  └─ route.ts
-│  │  │  ├─ group-smart
-│  │  │  │  └─ route.ts
-│  │  │  ├─ personal
-│  │  │  │  └─ route.ts
-│  │  │  ├─ route.ts
-│  │  │  ├─ smart
-│  │  │  │  └─ route.ts
-│  │  │  ├─ unified
-│  │  │  │  └─ route.ts
-│  │  │  └─ _known-filter.ts
-│  │  ├─ session
-│  │  │  └─ init
-│  │  │     └─ route.ts
-│  │  ├─ stripe
-│  │  │  ├─ checkout
-│  │  │  │  └─ route.ts
-│  │  │  ├─ route.ts
-│  │  │  └─ webhook
-│  │  ├─ swipe
-│  │  │  └─ decide
-│  │  │     └─ route.ts
-│  │  ├─ tmdb
-│  │  │  ├─ details
-│  │  │  │  └─ route.ts
-│  │  │  ├─ discover
-│  │  │  │  └─ route.ts
-│  │  │  ├─ landing-posters
-│  │  │  │  └─ route.ts
-│  │  │  ├─ search
-│  │  │  │  └─ route.ts
-│  │  │  └─ watch-providers
-│  │  │     └─ route.ts
-│  │  ├─ user
-│  │  │  └─ username
-│  │  │     ├─ check
-│  │  │     │  └─ route.ts
-│  │  │     └─ update
-│  │  │        └─ route.ts
-│  │  └─ watchlist
-│  │     ├─ add
-│  │     │  └─ route.ts
-│  │     ├─ detail
-│  │     │  └─ route.ts
-│  │     ├─ like
-│  │     │  └─ route.ts
-│  │     ├─ list
-│  │     │  └─ route.ts
-│  │     ├─ remove
-│  │     │  └─ route.ts
-│  │     └─ toggle
-│  │        └─ route.ts
-│  ├─ auth
-│  │  ├─ register
-│  │  │  ├─ page.tsx
-│  │  │  └─ page_client.tsx
-│  │  ├─ signup
-│  │  │  └─ page.tsx
-│  │  └─ verify
-│  │     ├─ client.tsx
-│  │     ├─ page.tsx
-│  │     ├─ sent
-│  │     │  └─ page.tsx
-│  │     └─ verify-client.tsx
-│  ├─ components
-│  │  ├─ auth
-│  │  │  ├─ InlineLogin.tsx
-│  │  │  ├─ LoginCard.tsx
-│  │  │  └─ LogoutButton.tsx
-│  │  ├─ client
-│  │  │  └─ OverlayMount.tsx
-│  │  ├─ landing
-│  │  │  └─ HeroReel.tsx
-│  │  ├─ layouts
-│  │  │  └─ AppShell.tsx
-│  │  ├─ lib
-│  │  │  ├─ nav.ts
-│  │  │  └─ notify.ts
-│  │  ├─ navigation
-│  │  │  ├─ BottomTabs.tsx
-│  │  │  └─ Sidebar.tsx
-│  │  ├─ onboarding
-│  │  │  ├─ ProviderPicker.tsx
-│  │  │  └─ TitleTypeahead.tsx
-│  │  ├─ panels
-│  │  │  └─ InfoPanel.tsx
-│  │  ├─ ui
-│  │  │  ├─ ActionDock.tsx
-│  │  │  ├─ MatchOverlay.tsx
-│  │  │  ├─ Modal.tsx
-│  │  │  ├─ ProviderChip.tsx
-│  │  │  └─ Toast.tsx
-│  │  └─ watch
-│  │     └─ WatchNowButton.tsx
-│  ├─ discover
-│  │  └─ page.tsx
-│  ├─ favicon.ico
-│  ├─ globals.css
-│  ├─ group
-│  │  ├─ components
-│  │  │  └─ IncomingInvites.tsx
-│  │  ├─ GroupClient.tsx
-│  │  ├─ match
-│  │  │  └─ page.tsx
-│  │  ├─ page.tsx
-│  │  ├─ recs-test
-│  │  │  └─ page.tsx
-│  │  └─ swipe
-│  │     ├─ Client.tsx
-│  │     ├─ GroupBar.tsx
-│  │     ├─ loading.tsx
-│  │     ├─ page.tsx
-│  │     └─ _legacy.tsx
-│  ├─ layout.tsx
-│  ├─ onboarding
-│  │  ├─ page.tsx
-│  │  └─ page_client.tsx
-│  ├─ page.tsx
-│  ├─ premium
-│  │  ├─ page.tsx
-│  │  └─ success
-│  │     └─ page.tsx
-│  ├─ prisma
-│  │  └─ lib
-│  │     └─ prisma.ts
-│  ├─ profile
-│  │  ├─ page.tsx
-│  │  ├─ page_client.tsx
-│  │  └─ ProfileClient.tsx
-│  ├─ recs
-│  │  └─ useUnifiedRecs.ts
-│  ├─ recs-test
-│  │  └─ page.tsx
-│  ├─ swipe
-│  │  ├─ Client.tsx
-│  │  ├─ MatchOverlayMount.tsx
-│  │  ├─ page.tsx
-│  │  ├─ page_client.tsx
-│  │  └─ _legacy.tsx
-│  └─ watchlist
-│     ├─ page.tsx
-│     └─ WatchlistClient.tsx
-├─ eslint.config.mjs
-├─ lib
-│  ├─ auth.ts
-│  ├─ email.ts
-│  ├─ hash.ts
-│  ├─ nav.ts
-│  ├─ prisma.ts
-│  ├─ providers.ts
-│  ├─ tmdb.ts
-│  ├─ useGroupInvites.ts
-│  └─ useGroupMatch.ts
-├─ middleware.ts
-├─ next.config.ts
-├─ package-lock.json
-├─ package.json
-├─ postcss.config.mjs
-├─ prisma
-│  └─ schema.prisma
-├─ public
-│  ├─ file.svg
-│  ├─ globe.svg
-│  ├─ next.svg
-│  ├─ providers
-│  │  ├─ apple-tv-plus.svg
-│  │  ├─ disney-plus.svg
-│  │  ├─ max.svg
-│  │  ├─ netflix.svg
-│  │  ├─ prime-video.svg
-│  │  ├─ skyshowtime.svg
-│  │  ├─ svt-play.svg
-│  │  └─ viaplay.svg
-│  ├─ vercel.svg
-│  └─ window.svg
-├─ README.md
-└─ tsconfig.json
-
+app/         pages and API routes
+lib/         recommendations, sessions, billing, push
+components/  shared UI
+prisma/      database schema
+e2e/         Playwright tests
+ios/ android/  Capacitor projects
 ```
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.

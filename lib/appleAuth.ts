@@ -66,7 +66,7 @@ export async function verifyAppleIdentityToken(
 /**
  * client_id måste vara den klient som koden utfärdades för. Inloggningen sker
  * bara i iOS-appen, så det är alltid appens bundle-id. Använd INTE
- * APPLE_CLIENT_ID här: den har ett annat värde i Vercel, och då avvisade Apple
+ * APPLE_CLIENT_ID här: den har team-id som prefix i Vercel, och då avvisade Apple
  * varje token-utbyte (inget refresh token sparades före 2026-12-23).
  */
 function appleClientId(): string {

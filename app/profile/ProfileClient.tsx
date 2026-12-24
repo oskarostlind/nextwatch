@@ -16,10 +16,11 @@ import { sanitizeUsernameInput, usernameValidOrEmpty } from "@/lib/usernameClien
 import { AVATARS } from "@/lib/avatars";
 import Avatar from "@/app/components/ui/Avatar";
 import BackButton from "@/app/components/navigation/BackButton";
-import { openSubscriptionManagement } from "@/lib/premiumPurchase";
+import { isNativeIos, openSubscriptionManagement } from "@/lib/premiumPurchase";
 import { adPrivacyOptionsRequired, showAdPrivacyOptions } from "@/lib/admobAds";
 import { getBillingStatus } from "@/lib/billingStore";
 import { clearClientCache, getCached, removeCached, setCached } from "@/lib/clientCache";
+import { suppressExitTracking } from "@/lib/funnel";
 import { useSwipeSettings } from "@/app/components/client/SwipeSettingsProvider";
 import { saveSwipeSettings } from "@/lib/swipeSettingsStore";
 import { retrySoloDeck } from "@/lib/swipeDeckStore";
@@ -967,6 +968,7 @@ function SettingsTab() {
   const [portalBusy, setPortalBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
+  const [appleReauth, setAppleReauth] = useState(false);
   const [deleting, setDeleting] = useState(false);
   // Admin-genväg: probar /api/admin/me (404 för alla utom ADMIN_EMAIL).
   // Medvetet ej cachad/i18n:ad — sektionen finns bara för en enda person.
@@ -1053,11 +1055,47 @@ function SettingsTab() {
     }
   }
 
+  // Har kontot en Apple-koppling utan sparat token behöver raderingen en ny kod
+  // från Apple för att kunna återkalla den (bara iOS-appen kan hämta en).
+  async function startDelete() {
+    setDeleteConfirm(true);
+    if (!isNativeIos()) return;
+    try {
+      const res = await fetch("/api/profile/status", { cache: "no-store" });
+      const j = (await res.json()) as { appleReauthForDelete?: boolean };
+      setAppleReauth(j.appleReauthForDelete === true);
+    } catch {
+      /* raderingen fungerar ändå */
+    }
+  }
+
   async function deleteAccount() {
     setDeleting(true);
     setNote(null);
     try {
-      const res = await fetch("/api/user/delete", { method: "POST", cache: "no-store" });
+      let apple: { identityToken?: string; authorizationCode?: string } = {};
+      if (appleReauth) {
+        try {
+          const { SignInWithApple } = await import("@capacitor-community/apple-sign-in");
+          suppressExitTracking(120_000);
+          const { response } = await SignInWithApple.authorize({
+            clientId: "com.nextwatch.app",
+            redirectURI: `${window.location.origin}/api/auth/apple/callback`,
+          });
+          apple = {
+            identityToken: response.identityToken,
+            authorizationCode: response.authorizationCode,
+          };
+        } catch {
+          // Avbruten eller misslyckad: kontot raderas ändå, som texten säger.
+        }
+      }
+      const res = await fetch("/api/user/delete", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify(apple),
+      });
       const j = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string };
       if (res.ok && j.ok) {
         // Kontot och sessionen är borta — även den lokala cachen (kortlek,
@@ -1287,12 +1325,15 @@ function SettingsTab() {
             </p>
           )}
           {!deleteConfirm ? (
-            <Button variant="secondary" onClick={() => setDeleteConfirm(true)}>
+            <Button variant="secondary" onClick={() => void startDelete()}>
               {t("deleteAccountCta")}
             </Button>
           ) : (
             <div className="grid gap-2">
               <p className="text-sm font-semibold text-rose-200">{t("deleteAccountConfirm")}</p>
+              {appleReauth && (
+                <p className="text-xs text-white/60">{t("deleteAccountAppleReauth")}</p>
+              )}
               <div className="flex gap-2">
                 <button
                   type="button"

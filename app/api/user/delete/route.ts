@@ -11,7 +11,7 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { PENDING_UID_COOKIE } from "@/lib/cookies";
 import { prisma } from "@/lib/prisma";
-import { revokeAppleToken } from "@/lib/appleAuth";
+import { exchangeAppleAuthCode, revokeAppleToken, verifyAppleIdentityToken } from "@/lib/appleAuth";
 import { apiMsg } from "@/lib/apiMessages";
 
 export const runtime = "nodejs";
@@ -39,20 +39,43 @@ async function cancelStripeIfAny(stripeCustomerId: string | null): Promise<void>
   }
 }
 
+type AppleReauth = { identityToken?: string; authorizationCode?: string };
+
 /** Apple TN3194: raderingen är inte komplett förrän Sign in with Apple-
  *  kopplingen återkallats — annars ligger appen kvar under Inställningar →
  *  Apple-ID → Logga in med Apple. Best-effort: ett fel här får aldrig hindra
  *  användaren från att radera sitt konto. */
-async function revokeAppleIfAny(refreshToken: string | null): Promise<void> {
-  if (!refreshToken) return;
+async function revokeAppleIfAny(
+  user: { appleSub: string | null; appleRefreshToken: string | null },
+  fresh: AppleReauth,
+): Promise<void> {
+  if (!user.appleSub) return;
   try {
-    await revokeAppleToken(refreshToken);
+    let token = user.appleRefreshToken;
+    // Konton som loggade in innan token-utbytet fungerade saknar sparat token.
+    // iOS-appen ber dem bekräfta med Apple vid raderingen och skickar koden hit.
+    if (!token && fresh.authorizationCode && fresh.identityToken) {
+      const claims = await verifyAppleIdentityToken(fresh.identityToken);
+      if (claims.sub === user.appleSub) {
+        token = await exchangeAppleAuthCode(fresh.authorizationCode);
+      }
+    }
+    if (!token) {
+      console.warn("[user/delete] Apple-kopplingen återkallades inte: inget token.");
+      return;
+    }
+    if (await revokeAppleToken(token)) console.log("[user/delete] Apple-kopplingen återkallad.");
   } catch (e) {
     console.warn("[user/delete] Apple-revoke misslyckades (best-effort):", e instanceof Error ? e.message : e);
   }
 }
 
-export async function POST() {
+export async function POST(req: Request) {
+  const body = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+  const fresh: AppleReauth = {
+    identityToken: typeof body.identityToken === "string" ? body.identityToken : undefined,
+    authorizationCode: typeof body.authorizationCode === "string" ? body.authorizationCode : undefined,
+  };
   const jar = await cookies();
   const uid = jar.get("nw_uid")?.value ?? null;
   if (!uid) {
@@ -62,7 +85,7 @@ export async function POST() {
   try {
     const user = await prisma.user.findUnique({
       where: { id: uid },
-      select: { id: true, stripeCustomerId: true, appleRefreshToken: true },
+      select: { id: true, stripeCustomerId: true, appleSub: true, appleRefreshToken: true },
     });
     if (!user) {
       // Kontot finns inte (redan raderat eller enbart anonym cookie). Städa
@@ -74,7 +97,7 @@ export async function POST() {
 
     await Promise.all([
       cancelStripeIfAny(user.stripeCustomerId),
-      revokeAppleIfAny(user.appleRefreshToken),
+      revokeAppleIfAny(user, fresh),
     ]);
 
     await prisma.user.delete({ where: { id: uid } });

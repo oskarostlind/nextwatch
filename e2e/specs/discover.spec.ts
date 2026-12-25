@@ -71,6 +71,42 @@ test.describe("Discover", () => {
     await expect(removeSort).toHaveCount(0);
   });
 
+  test("tjänstefiltret går ihop med högst betyg", async ({ page }) => {
+    await page.goto("/discover");
+    const filterBtn = page.getByRole("button", { name: startsWith(t("discover.filter")) });
+    await filterBtn.click();
+    const sheet = page.getByRole("dialog", { name: t("discover.filterTitle") });
+
+    await sheet.getByRole("button", { name: exact(t("filters.sort.topRated")) }).click();
+    const both = waitForApi(page, "/api/tmdb/discover", { services: "netflix", sort_by: "vote_average.desc" });
+    await sheet.getByRole("button", { name: exact("Netflix") }).click();
+    const j = (await (await both).json()) as DiscoverResp;
+    expect(j.items.length).toBeGreaterThan(0);
+    await sheet.getByRole("button", { name: exact(t("discover.filterShow")) }).click();
+
+    const removeNetflix = page.getByRole("button", { name: t("discover.removeFilter", { name: "Netflix" }) });
+    await expect(removeNetflix).toBeVisible();
+    await expect(filterBtn).toContainText("2");
+    await expect(page.getByTitle(j.items[0].title, { exact: true }).first()).toBeVisible();
+    await removeNetflix.click();
+    await expect(removeNetflix).toHaveCount(0);
+  });
+
+  test("varje tjänst ger egna träffar i Sverige", async ({ page, context }) => {
+    // CI kör från USA: lås regionen, annars prövas fel katalog.
+    await page.goto("/discover");
+    const { origin } = new URL(page.url());
+    await context.addCookies([{ name: "nw_region", value: "SE", url: origin }]);
+    const ids = async (service: string) => {
+      const r = await page.request.get(`/api/tmdb/discover?type=tv&services=${service}`);
+      return ((await r.json()) as DiscoverResp).items.map((i) => i.id).join(",");
+    };
+    const services = ["netflix", "disney-plus", "prime-video", "max", "viaplay", "apple-tv-plus", "skyshowtime", "svt-play", "tv4-play"];
+    const lists = await Promise.all(services.map(ids));
+    services.forEach((s, i) => expect.soft(lists[i], s).not.toBe(""));
+    expect(new Set(lists).size).toBe(services.length);
+  });
+
   test("titelsökning visar träffar", async ({ page }) => {
     await page.goto("/discover");
     const search = page.getByRole("textbox", { name: t("discover.searchTitleOrPerson") });

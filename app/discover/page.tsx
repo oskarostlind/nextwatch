@@ -20,6 +20,7 @@ import TitleDetailCard from "../components/title/TitleDetailCard";
 import { PersonAvatar } from "../components/title/PersonAvatar";
 import type { PersonHit, PersonRef } from "@/lib/tmdbPeople";
 import { markTitleRated } from "@/lib/swipeDeckStore";
+import { PROVIDERS, type ProviderKey } from "@/lib/providers";
 import { toggleKeywordGroup } from "@/lib/subgenres";
 import { useTranslations } from "next-intl";
 
@@ -104,6 +105,8 @@ export default function DiscoverPage() {
   // Sub-genre-filtrering (TMDB keyword-id:n, se lib/subgenres.ts). Ephemer
   // UI-state — sparas inte, precis som resten av Discover-filtren.
   const [keywordIds, setKeywordIds] = useState<number[]>([]);
+  // Streamingtjänster — titeln ska finnas på någon av de valda.
+  const [services, setServices] = useState<ProviderKey[]>([]);
   // Personfilter (skådis/regi), max 3 — alla måste vara med i titeln.
   const [people, setPeople] = useState<PersonRef[]>([]);
   const peopleKey = people.map((p) => p.id).join(",");
@@ -157,6 +160,7 @@ export default function DiscoverPage() {
         });
         if (genres.length) qs.set("with_genres", genres.join(","));
         if (keywordIds.length) qs.set("with_keywords", keywordIds.join(","));
+        if (services.length) qs.set("services", services.join(","));
         if (peopleKey) qs.set("with_people", peopleKey);
         if (directingKey) qs.set("directing", directingKey);
         const r = await fetch(`/api/tmdb/discover?${qs.toString()}`, { cache: "no-store" });
@@ -174,7 +178,7 @@ export default function DiscoverPage() {
     return () => {
       ignore = true;
     };
-  }, [type, sort, genres, keywordIds, peopleKey, directingKey, page]);
+  }, [type, sort, genres, keywordIds, services, peopleKey, directingKey, page]);
 
   // Djuplänk från filmkortet på andra sidor: /discover?person=ID&personName=…&type=…
   useEffect(() => {
@@ -257,6 +261,11 @@ export default function DiscoverPage() {
 
   // Valda filter som chips under sökfältet (personerna ligger i själva fältet).
   const activeChips: FilterChip[] = useGenreChips(type, genres, keywordIds, toggleGenre, toggleKeywordIds);
+  for (const p of PROVIDERS) {
+    if (services.includes(p.key)) {
+      activeChips.push({ key: `s-${p.key}`, label: p.label, onRemove: () => toggleService(p.key) });
+    }
+  }
   if (sortKeyOf(sort) !== "popular") {
     activeChips.push({
       key: "sort",
@@ -281,6 +290,11 @@ export default function DiscoverPage() {
       const drop = keywordIdsUnderGenre(type, id);
       if (drop.size) setKeywordIds((prev) => prev.filter((k) => !drop.has(k)));
     }
+  }
+
+  function toggleService(key: ProviderKey) {
+    setPage(1);
+    setServices((prev) => (prev.includes(key) ? prev.filter((x) => x !== key) : [...prev, key]));
   }
 
   function toggleKeywordIds(ids: number[]) {
@@ -551,6 +565,7 @@ export default function DiscoverPage() {
               setGenres([]);
               setKeywordIds([]);
               setSort("popularity.desc");
+              setServices([]);
             }}
           >
             {t("filterClear")}
@@ -650,6 +665,8 @@ export default function DiscoverPage() {
           setPage(1);
           setSort(v);
         }}
+        services={services}
+        onToggleService={toggleService}
         genres={genres}
         onToggleGenre={toggleGenre}
         keywordIds={keywordIds}
@@ -659,6 +676,7 @@ export default function DiscoverPage() {
           setGenres([]);
           setKeywordIds([]);
           setSort("popularity.desc");
+          setServices([]);
         }}
       />
 

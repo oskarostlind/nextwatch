@@ -11,6 +11,8 @@ import { SlidersHorizontal, X } from "lucide-react";
 import { SegmentedTabs, Chip } from "@/app/components/ui/kit";
 import GenrePicker from "@/app/components/discover/GenrePicker";
 import { MOVIE_GENRES, TV_GENRES, type MediaTypeFilter } from "@/app/components/discover/MediaFilters";
+import { ProviderChip } from "@/app/components/ui/ProviderChip";
+import { PROVIDERS, type ProviderKey } from "@/lib/providers";
 import { SUBGENRES } from "@/lib/subgenres";
 
 export type FilterChip = { key: string; label: string; onRemove: () => void };
@@ -126,6 +128,8 @@ export function FilterSheet({
   sortOptions,
   sort,
   onSortChange,
+  services,
+  onToggleService,
   genres,
   onToggleGenre,
   keywordIds,
@@ -139,6 +143,9 @@ export function FilterSheet({
   sortOptions: SortOption[];
   sort: string;
   onSortChange: (s: string) => void;
+  /** Tjänstefiltret visas bara när onToggleService skickas med (Discover). */
+  services?: ProviderKey[];
+  onToggleService?: (key: ProviderKey) => void;
   genres: string[];
   onToggleGenre: (id: string) => void;
   keywordIds: number[];
@@ -212,6 +219,21 @@ export function FilterSheet({
               ))}
             </div>
           </section>
+          {onToggleService && (
+            <section>
+              <div className="mb-2.5 text-[11px] font-bold uppercase tracking-[0.14em] text-cyan-400">{t("filterServices")}</div>
+              <div className="flex flex-wrap gap-2" role="group" aria-label={t("filterServices")}>
+                {PROVIDERS.map((p) => (
+                  <ProviderChip
+                    key={p.key}
+                    label={p.label}
+                    selected={services?.includes(p.key)}
+                    onClick={() => onToggleService(p.key)}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
           <section>
             <div className="mb-2.5 text-[11px] font-bold uppercase tracking-[0.14em] text-cyan-400">{t("filterGenre")}</div>
             <GenrePicker

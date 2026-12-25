@@ -4,6 +4,7 @@ import { prisma } from "../../../../lib/prisma";
 import { tmdbLanguageFromCookies } from "@/lib/tmdbLanguage";
 import { fillMissingRatings } from "@/lib/omdbRating";
 import { titlesWithPeople, tmdbGet } from "@/lib/tmdbPeople";
+import { SERVICE_MONETIZATION, isOnServices, parseServices, serviceProviderIds } from "@/lib/discoverServices";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -69,7 +70,8 @@ export async function GET(req: Request) {
       .map((s) => s.trim())
       .filter(Boolean)
       .join("|");
-    const useMyProviders = url.searchParams.get("myProviders") === "1";
+    // Streamingtjänster (nycklar ur lib/providers.ts). Flera = någon av dem.
+    const services = parseServices(url.searchParams.get("services"));
     // Personfilter (skådis/regi): TMDB person-id:n, max 3. Alla måste vara med.
     const withPeople = (url.searchParams.get("with_people") || "")
       .split(",")
@@ -86,7 +88,6 @@ export async function GET(req: Request) {
 
     // Default region/language; override från cookies (i första hand) eller profil
     let region = "SE";
-    let withProviders = "";
 
     const c = await cookies();
     const uid = c.get("nw_uid")?.value;
@@ -100,19 +101,15 @@ export async function GET(req: Request) {
     if (uid && !cookieRegion) {
       const p = await prisma.profile.findUnique({
         where: { userId: uid },
-        select: { region: true, providers: true },
+        select: { region: true },
       });
       if (!cookieRegion && p?.region) region = p.region;
-      if (useMyProviders && Array.isArray(p?.providers) && p.providers.length > 0) {
-        // NOTE: TMDb expects provider IDs; we have names. We use name filtering client-side,
-        // but here we still forward monetization + region hints for better results.
-        // (If you later store provider IDs, map them here and set with_watch_providers=ids)
-        withProviders = ""; // left blank intentionally until IDs are stored
-      }
     }
 
+    const providerIds = services.length ? await serviceProviderIds(services, type, region) : null;
+
     if (withPeople.length > 0) {
-      return NextResponse.json(await peoplePage(withPeople, directing, type, language, sortBy, withGenres, withKeywords, page));
+      return NextResponse.json(await peoplePage(withPeople, directing, type, language, sortBy, withGenres, withKeywords, page, region, providerIds));
     }
 
     const qs = new URLSearchParams({
@@ -122,7 +119,7 @@ export async function GET(req: Request) {
       sort_by: sortBy,
       page: String(page),
       with_genres: withGenres,
-      with_watch_monetization_types: "flatrate",
+      with_watch_monetization_types: providerIds ? SERVICE_MONETIZATION.join("|") : "flatrate",
       watch_region: region,
     });
     if (withKeywords) qs.set("with_keywords", withKeywords);
@@ -138,7 +135,7 @@ export async function GET(req: Request) {
       // result set entirely, so they never even occupy a page slot.
       qs.set("vote_count.gte", String(RANK_MIN_VOTES));
     }
-    if (withProviders) qs.set("with_watch_providers", withProviders);
+    if (providerIds) qs.set("with_watch_providers", [...providerIds].join("|"));
 
     const r = await fetch(`${TMDB}/discover/${type}?${qs.toString()}`, { headers: H, next: { revalidate: 60 } });
     if (!r.ok) {
@@ -222,7 +219,8 @@ async function latinTitles(items: { id: number; title: string }[], type: "movie"
 /**
  * Titlar med valda personer, ur personernas egna credits (lib/tmdbPeople.ts).
  * Hela filmografin visas, inte bara det som streamas: den som filtrerar på en
- * person vill se allt hen gjort, kortet visar var det finns.
+ * person vill se allt hen gjort, kortet visar var det finns. Väljs även
+ * tjänster begränsas listan till dem.
  */
 async function peoplePage(
   personIds: number[],
@@ -232,7 +230,9 @@ async function peoplePage(
   sortBy: string,
   withGenres: string,
   withKeywords: string,
-  page: number
+  page: number,
+  region: string,
+  providerIds: ReadonlySet<number> | null
 ) {
   const genres = withGenres
     .split(",")
@@ -259,6 +259,12 @@ async function peoplePage(
       })
     );
     list = hits.filter((t): t is NonNullable<typeof t> => t !== null);
+  }
+  // Credits säger inget om var titeln finns — slås upp per titel, samma tak som ovan.
+  if (providerIds) {
+    const pool = [...list].sort((a, b) => b.popularity - a.popularity).slice(0, 80);
+    const on = await Promise.all(pool.map((t) => isOnServices(type, t.id, region, providerIds).catch(() => false)));
+    list = pool.filter((_, i) => on[i]);
   }
   if (sortBy === "vote_average.desc") {
     // Samma tanke som golvet i vanliga discover, fast lägre: en filmografi är

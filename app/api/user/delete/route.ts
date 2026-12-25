@@ -9,6 +9,7 @@
 // prisma.user.delete räcker.
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
+import { PENDING_UID_COOKIE } from "@/lib/cookies";
 import { prisma } from "@/lib/prisma";
 import { exchangeAppleAuthCode, revokeAppleToken, verifyAppleIdentityToken } from "@/lib/appleAuth";
 import { apiMsg } from "@/lib/apiMessages";
@@ -114,7 +115,7 @@ export async function POST(req: Request) {
 }
 
 function clearSession(res: NextResponse) {
-  for (const name of ["nw_uid", "nw_last", "nw_group"]) {
+  for (const name of ["nw_uid", "nw_last", "nw_group", PENDING_UID_COOKIE]) {
     res.cookies.set(name, "", { path: "/", maxAge: 0 });
   }
 }

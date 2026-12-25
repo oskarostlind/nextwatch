@@ -1,15 +1,26 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { mayBeNativeApp } from "@/lib/nativeUserAgent";
 import { prisma } from "../../lib/prisma";
 import Client from "./page_client";
 import GroupSwipeClient from "../group/swipe/Client";
 import SwipeGestureTour from "../components/client/tours/SwipeGestureTour";
 
+/**
+ * Ingen profil på requesten. I appen betyder det oftast att cookien inte följde
+ * med dokument-requesten (se middleware.ts) — skicka till "/", där AuthGate
+ * återställer sessionen eller skapar en gäst, aldrig till onboardingen.
+ */
+async function redirectWithoutProfile(): Promise<never> {
+  const native = mayBeNativeApp((await headers()).get("user-agent") ?? "");
+  redirect(native ? "/" : "/onboarding?next=/swipe");
+}
+
 export default async function Page() {
   const c = await cookies();
   const uid = c.get("nw_uid")?.value;
   if (!uid) {
-    redirect("/onboarding?next=/swipe");
+    return redirectWithoutProfile();
   }
   const profile = await prisma.profile.findUnique({
     where: { userId: uid },
@@ -18,7 +29,7 @@ export default async function Page() {
     select: { userId: true, providers: true, avatarId: true, updatedAt: true },
   });
   if (!profile) {
-    redirect("/onboarding?next=/swipe");
+    return redirectWithoutProfile();
   }
 
   const groupCode = c.get("nw_group")?.value?.trim() ?? null;

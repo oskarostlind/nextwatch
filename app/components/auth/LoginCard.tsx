@@ -3,6 +3,7 @@
 import * as React from 'react';
 import AppleSignInButton, { useHideAppleSignIn } from './AppleSignInButton';
 import { useTranslations } from "next-intl";
+import { clearClientCache } from "@/lib/clientCache";
 
 export default function LoginCard() {
   const t = useTranslations("auth");
@@ -27,6 +28,8 @@ export default function LoginCard() {
         setError(data.message ?? data.error ?? t("signInFailed"));
         return;
       }
+      // Gästens cachade listor ska inte följa med in på kontot.
+      clearClientCache();
       window.location.href = '/swipe';
     } catch (err) {
       const msg = err instanceof Error ? err.message : t("networkError");

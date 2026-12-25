@@ -3,6 +3,8 @@ import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { signUid, verifyUid } from "@/lib/session";
 import { LANG_COOKIE, localeFromAcceptLanguage } from "@/lib/i18nConfig";
+import { mayBeNativeApp } from "@/lib/nativeUserAgent";
+import { PENDING_UID_COOKIE } from "@/lib/cookies";
 import { ACQ_COOKIE, ACQ_COOKIE_MAX_AGE, ACQ_NEW_FLAG, classifyVisit, encodeAcquisition } from "@/lib/acquisition";
 
 function makeUid(): string {
@@ -22,6 +24,15 @@ function pickLocale(acceptLang: string | null, region: string): string {
 // är det som stoppar förfalskning.
 const UID_COOKIE = { path: "/", httpOnly: false, sameSite: "lax" as const, secure: true, maxAge: 60 * 60 * 24 * 365 };
 const FLAG_COOKIE = { path: "/", httpOnly: false, sameSite: "lax" as const, secure: true, maxAge: 60 * 60 * 24 * 365 };
+
+// Appen (WKWebView) skickar inte alltid cookies på själva DOKUMENT-requesten vid
+// kallstart/omladdning, fast de finns i storen. Myntade vi då en ny nw_uid skrev
+// svaret över den riktiga sessionen → "ingen profil" → onboardingen
+// (2026-12-22). På dokument i appen läggs den nya identiteten därför i en
+// väntecookie i stället. Första fetchen (som bär cookies pålitligt) avgör: finns
+// nw_uid gäller den och väntecookien slängs, annars befordras väntecookien. Alla
+// samtidiga fetchar vid en äkta förstastart får då dessutom samma id.
+const PENDING_UID_OPTS = { path: "/", httpOnly: true, sameSite: "lax" as const, secure: true, maxAge: 60 * 10 };
 
 let warnedNoSecret = false;
 
@@ -44,6 +55,9 @@ export async function middleware(req: NextRequest) {
   const rawUid = req.cookies.get("nw_uid")?.value ?? null;
   let uid = await verifyUid(rawUid);
   let signedToSet: string | null = null;
+  const pendingRaw = req.cookies.get(PENDING_UID_COOKIE)?.value ?? null;
+  // Giltig session → väntecookien är förbrukad (får aldrig väcka ett utloggat konto).
+  const dropPending = Boolean(uid && pendingRaw);
   // Rullande förnyelse: en giltig cookie fick tidigare ALDRIG ny maxAge — dess
   // klocka frystes vid inloggningen. Re-stampa samma signerade värde med färsk
   // livslängd, throttlat via nw_last (5 min maxAge) så vi inte skickar
@@ -53,9 +67,10 @@ export async function middleware(req: NextRequest) {
     renewValid = true;
   }
   if (!uid) {
-    uid = makeUid();
+    const pendingUid = await verifyUid(pendingRaw);
+    uid = pendingUid ?? makeUid();
     try {
-      signedToSet = await signUid(uid);
+      signedToSet = pendingUid && pendingRaw ? pendingRaw : await signUid(uid);
     } catch {
       // Felkonfigurerad hemlighet: degradera till osignerat värde så att sajten
       // fortsätter fungera i stället för att 500:a varje request. Loggas en gång.
@@ -101,7 +116,18 @@ export async function middleware(req: NextRequest) {
       ? NextResponse.rewrite(new URL("/api/profile", req.nextUrl), { request: { headers: req.headers } })
       : NextResponse.next({ request: { headers: req.headers } });
 
-  if (signedToSet) {
+  // Dokument-request från appen utan någon nw_uid alls: rör inte nw_uid, se PENDING_UID_OPTS.
+  const isDocument =
+    req.method === "GET" &&
+    !pathname.startsWith("/api/") &&
+    !isPrefetch &&
+    !req.headers.get("rsc") &&
+    !req.nextUrl.searchParams.has("_rsc");
+  const deferUid = !rawUid && isDocument && mayBeNativeApp(req.headers.get("user-agent") ?? "");
+
+  if (signedToSet && deferUid) {
+    res.cookies.set(PENDING_UID_COOKIE, signedToSet, PENDING_UID_OPTS);
+  } else if (signedToSet) {
     res.cookies.set("nw_uid", signedToSet, UID_COOKIE);
     // Sätt nw_last även vid myntning — annars blir besökarens nästa request(s)
     // direkt en "förnyelse" av en cookie som just utfärdats.
@@ -116,6 +142,9 @@ export async function middleware(req: NextRequest) {
     res.cookies.set("nw_uid", rawUid, UID_COOKIE);
     res.cookies.set("nw_last", String(Date.now()), { ...UID_COOKIE, httpOnly: true, maxAge: 60 * 5 });
   }
+  if (dropPending && !isPrefetch) {
+    res.cookies.set(PENDING_UID_COOKIE, "", { ...PENDING_UID_OPTS, maxAge: 0 });
+  }
   if (mustSetRegion && !isPrefetch) {
     res.cookies.set("nw_region", region, FLAG_COOKIE);
   }
@@ -129,13 +158,7 @@ export async function middleware(req: NextRequest) {
   // Källa (första beröring): bara på riktiga sidvisningar — inte API-anrop,
   // prefetch eller RSC-hämtningar, där varken URL-parametrar eller referrer
   // speglar varifrån besökaren kom. Se lib/acquisition.ts.
-  const isPageView =
-    req.method === "GET" &&
-    !pathname.startsWith("/api/") &&
-    !isPrefetch &&
-    !req.headers.get("rsc") &&
-    !req.nextUrl.searchParams.has("_rsc");
-  if (isPageView && !req.cookies.get(ACQ_COOKIE)) {
+  if (isDocument && !req.cookies.get(ACQ_COOKIE)) {
     const acq = classifyVisit({
       url: req.nextUrl,
       referrer: req.headers.get("referer"),

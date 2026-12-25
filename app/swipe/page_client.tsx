@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, memo, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -27,7 +27,7 @@ import { ClampedPlot, TitleCreditsBlock } from "@/app/components/title/TitleCred
 import { ProviderGroups, TitleActions, TitleMeta } from "@/app/components/title/TitleParts";
 import { PROVIDERS } from "@/lib/providers";
 import { hideFor7Days, markSeen, unhide, unmarkSeen } from "@/lib/swipeDeck";
-import { getSoloDeckSnapshot, hasSoloCard, pinSoloCard } from "@/lib/swipeDeckStore";
+import { getSoloDeckSnapshot, hasSoloCard, pinSoloCard, syncSoloDeckOwner } from "@/lib/swipeDeckStore";
 import { adsenseClientId, adsenseSlotId } from "@/lib/ads";
 import { goPremium, isNativeStoreApp } from "@/lib/premiumPurchase";
 import { trackSwipeForNudge } from "@/lib/signupNudge";
@@ -484,6 +484,10 @@ export default function SwipePageClient({
   }, []);
   const { solo, popSoloCard, updateSoloCards, retrySoloDeck, unshiftSoloCard } =
     useSoloSwipeDeck();
+  // Före första ritningen: är den cachade leken en annan användares (gästen före
+  // inloggningen) ska inget av dess kort hinna synas.
+  const deckUid = me?.userId ?? null;
+  useLayoutEffect(() => syncSoloDeckOwner(deckUid), [deckUid]);
   const { cards, mode, group, loading, error, ready } = solo;
   const feedLoading = cards.length === 0 && (loading || !ready);
   const feedError = cards.length === 0 ? error : null;

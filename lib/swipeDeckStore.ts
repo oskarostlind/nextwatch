@@ -27,6 +27,8 @@ const DECK_TTL_MS = 24 * 60 * 60 * 1000;
 const DECK_WRITE_DEBOUNCE_MS = 500;
 
 type PersistedDeck = {
+  /** Användaren leken byggdes för (bara solo). */
+  owner?: string | null;
   cards: SwipeCard[];
   nextTmdbPage: number;
   mediaFilter: SwipeMediaFilter;
@@ -53,6 +55,7 @@ function persistSoloDeckSoon() {
       return;
     }
     const payload: PersistedDeck = {
+      owner: s.owner,
       cards,
       nextTmdbPage: s.nextTmdbPage,
       mediaFilter: s.mediaFilter,
@@ -148,6 +151,7 @@ function hydrateSoloDeck(): SoloDeckState {
   const mediaFilter = saved.mediaFilter ?? base.mediaFilter;
   return {
     ...base,
+    owner: saved.owner ?? null,
     allCards,
     cards: visibleCards(allCards, mediaFilter),
     nextTmdbPage: saved.nextTmdbPage > 0 ? saved.nextTmdbPage : 1,
@@ -253,6 +257,8 @@ function withAdsMaybe(titles: SwipeCard[], pageKey: string | number): SwipeCard[
 type GroupInfo = { code: string; strictProviders: boolean };
 
 export type SoloDeckState = {
+  /** Användaren leken byggdes för, från serverns svar. null = okänt. */
+  owner: string | null;
   /**
    * Hela leken, alltid både film och serier (servern hämtar `?all=1`). Detta är
    * det som sparas, prefetchas och muteras.
@@ -308,6 +314,7 @@ export type GroupDeckState = {
 };
 
 const emptySolo = (): SoloDeckState => ({
+  owner: null,
   allCards: [],
   cards: [],
   page: 1,
@@ -348,6 +355,8 @@ const EMPTY_GROUP: GroupDeckState = {
 let soloState = hydrateSoloDeck();
 let groupDecks: Record<string, GroupDeckState> = {};
 let soloLoadInFlight = false;
+/** Räknas upp när leken kastas; svar på hämtningar från före dess ignoreras. */
+let soloEpoch = 0;
 const groupLoadInFlight = new Set<string>();
 let backgroundPrefetchEnabled = false;
 
@@ -426,6 +435,7 @@ function setGroupDeck(code: string, patch: Partial<GroupDeckState>) {
 async function loadSoloPage(targetPage: number, replace: boolean) {
   if (soloLoadInFlight) return;
   soloLoadInFlight = true;
+  const epoch = soloEpoch;
   // replace = börja om från TMDB-sida 1; annars fortsätt där servern slutade.
   const fromTmdbPage = replace ? undefined : soloState.nextTmdbPage;
   if (replace) {
@@ -448,8 +458,11 @@ async function loadSoloPage(targetPage: number, replace: boolean) {
           mediaFilter?: SwipeMediaFilter;
           nextTmdbPage?: number;
           items: Parameters<typeof mapUnifiedItems>[0];
+          uid?: string;
         }
       | { ok: false; message?: string };
+
+    if (epoch !== soloEpoch) return;
 
     if (!("ok" in data) || !data.ok) {
       if (replace) {
@@ -462,6 +475,14 @@ async function loadSoloPage(targetPage: number, replace: boolean) {
       return;
     }
 
+    // Leken i minnet/cachen tillhör någon annan (t.ex. gästen före inloggningen)
+    // — fyll inte på den, bygg om från noll.
+    const owner = data.uid ?? null;
+    if (!replace && owner && owner !== soloState.owner) {
+      discardSoloDeck();
+      return;
+    }
+
     // Dubblettfiltrera FÖRE annonsinjiceringen — annars försvinner titlarna
     // (de fanns redan i den hydrerade leken) men annonserna mellan dem blir
     // kvar och hamnar i klump, eller allra först.
@@ -469,6 +490,7 @@ async function loadSoloPage(targetPage: number, replace: boolean) {
     const known = replace ? new Set<string>() : new Set(soloState.allCards.map((c) => c.id));
     const mapped = withAdsMaybe(fresh.filter((c) => !known.has(c.id)), targetPage);
     soloState = nextSolo({
+      owner: owner ?? soloState.owner,
       allCards: replace ? withPinnedFirst(mapped) : appendUnique(soloState.allCards, mapped),
       page: targetPage,
       nextTmdbPage: data.nextTmdbPage ?? soloState.nextTmdbPage + 1,
@@ -493,7 +515,31 @@ async function loadSoloPage(targetPage: number, replace: boolean) {
     }
   } finally {
     soloLoadInFlight = false;
+    // Leken kastades medan hämtningen pågick — hämta den nya nu.
+    if (epoch !== soloEpoch) void loadSoloPage(1, true);
   }
+}
+
+/** Kastar leken (minne + cache). Den pushade titeln behålls (withPinnedFirst). */
+function discardSoloDeck() {
+  soloEpoch++;
+  clearPersistedSoloDeck();
+  hydratedNeedsRevalidate = false;
+  soloState = nextSolo(emptySolo());
+  emit();
+}
+
+/**
+ * /swipe anropar den här med serverns användar-id innan leken ritas. Leken
+ * cachas per ENHET, så efter ominstallation + inloggning låg den tyst skapade
+ * gästens lek kvar — full av titlar kontot redan svept/betygsatt, och med
+ * gästens film/serie-filter (2026-12-22). Tillhör leken någon annan (eller
+ * saknar ägare, dvs. sparades före den här kontrollen) byggs den om.
+ */
+export function syncSoloDeckOwner(uid: string | null | undefined) {
+  if (!uid || !soloState.ready || soloState.owner === uid) return;
+  discardSoloDeck();
+  void loadSoloPage(1, true); // no-op om en hämtning pågår; den hämtar om själv
 }
 
 async function maybePrefetchSoloPages() {

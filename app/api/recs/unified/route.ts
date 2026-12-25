@@ -82,5 +82,6 @@ export async function GET(req: Request) {
   const upcoming = await upcomingPromise.catch(() => []);
   const items = result.items.length > 0 ? interleaveUpcoming(result.items, upcoming) : result.items;
 
-  return NextResponse.json({ ...result, items });
+  // uid: klienten sparar vems lek det är och slänger den vid kontobyte (lib/swipeDeckStore.ts).
+  return NextResponse.json({ ...result, items, uid });
 }

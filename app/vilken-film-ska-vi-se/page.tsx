@@ -9,7 +9,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { OCCASIONS, COMPANIONS, COMBINATIONS, guidePath } from "@/lib/guides/content";
-import { appStoreUrl, SITE_URL, playStoreUrl } from "@/lib/seo";
+import { APP_GUIDE_PATH, appStoreUrl, SITE_URL, playStoreUrl } from "@/lib/seo";
 import GuideShell from "@/app/components/guide/GuideShell";
 
 export const revalidate = 86400;
@@ -117,7 +117,10 @@ export default function HubPage() {
         <p className="text-lg font-semibold text-white">Eller hoppa över förhandlingen</p>
         <p className="mt-2 text-sm leading-relaxed text-neutral-300">
           NextWatch låter alla i sällskapet swipa samtidigt, utan att se varandras svar. Appen
-          visar bara titlar ni är överens om, filtrerat på era streamingtjänster. Gratis för iPhone och Android.
+          visar bara titlar ni är överens om, filtrerat på era streamingtjänster. Gratis för iPhone och Android.{" "}
+          <Link href={APP_GUIDE_PATH} className="text-cyan-300 underline-offset-4 transition hover:underline">
+            Så väljer ni film tillsammans i appen
+          </Link>
         </p>
         <div className="mt-5 flex flex-wrap gap-3">
           <a

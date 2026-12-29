@@ -59,6 +59,9 @@ export function playStoreUrl(campaign: string): string {
   return `https://play.google.com/store/apps/details?id=${PLAY_PACKAGE_NAME}&referrer=${encodeURIComponent(referrer)}`;
 }
 
+/** Sidan om appen: "app för att välja film tillsammans". Länkas från navet, sidhuvudet och foten. */
+export const APP_GUIDE_PATH = "/app-valja-film-tillsammans";
+
 /** Sidor som är privata appytor — de ska aldrig indexeras. */
 export const PRIVATE_PATHS = [
   "/api/",
@@ -81,6 +84,7 @@ export const PRIVATE_PATHS = [
 export const PUBLIC_ROUTES: { path: string; priority: number; changeFrequency: "daily" | "weekly" | "monthly" | "yearly" }[] = [
   { path: "/", priority: 1.0, changeFrequency: "weekly" },
   { path: "/vilken-film-ska-vi-se", priority: 0.9, changeFrequency: "weekly" },
+  { path: APP_GUIDE_PATH, priority: 0.9, changeFrequency: "monthly" },
   { path: "/premium", priority: 0.6, changeFrequency: "monthly" },
   { path: "/support", priority: 0.3, changeFrequency: "yearly" },
   { path: "/legal/privacy", priority: 0.2, changeFrequency: "yearly" },

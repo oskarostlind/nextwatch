@@ -13,6 +13,7 @@
 // Headern nedan är därför den enda navigationen sidan har.
 import Link from "next/link";
 import AppStoreLink from "@/app/components/landing/AppStoreLink";
+import { APP_GUIDE_PATH } from "@/lib/seo";
 
 export default function GuideShell({ children }: { children: React.ReactNode }) {
   return (
@@ -49,6 +50,7 @@ export default function GuideShell({ children }: { children: React.ReactNode }) 
 
           <nav className="mt-9 flex flex-wrap gap-x-5 gap-y-2 text-[13px] text-neutral-500">
             <Link href="/vilken-film-ska-vi-se" className="transition hover:text-neutral-300">Alla guider</Link>
+            <Link href={APP_GUIDE_PATH} className="transition hover:text-neutral-300">Välj film tillsammans</Link>
             <Link href="/legal/privacy" className="transition hover:text-neutral-300">Integritetspolicy</Link>
             <Link href="/legal/terms" className="transition hover:text-neutral-300">Användarvillkor</Link>
             <Link href="/support" className="transition hover:text-neutral-300">Support</Link>

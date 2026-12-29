@@ -6,6 +6,7 @@
 
 - [NextWatch](https://www.nextwatch.se/): Hitta kvällens film när ni är flera.
 - [Vilken film ska vi se?](https://www.nextwatch.se/vilken-film-ska-vi-se): Guider för olika kvällar, sällskap och streamingtjänster, med aktuella filmtips.
+- [App för att välja film tillsammans](https://www.nextwatch.se/app-valja-film-tillsammans): Så funkar det, vad som är gratis och hur NextWatch skiljer sig från Swaipen och MatchaFilm.
 
 ## Efter tillfälle
 

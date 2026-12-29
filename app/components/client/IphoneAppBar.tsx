@@ -49,6 +49,7 @@ const CAMPAIGN = "web-smartbar";
 const ALLOWED_ROUTES = [
   /^\/$/,
   /^\/vilken-film-ska-vi-se$/,
+  /^\/app-valja-film-tillsammans$/,
   /^\/vad-ska-vi-se(?:\/.*)?$/,
   /^\/film-for(?:\/.*)?$/,
   /^\/vad-kan-vi-se(?:\/.*)?$/,
